@@ -1,0 +1,634 @@
+{
+  "course_version": "v0.13.0",
+  "modules": [
+    {
+      "slug": "workspace",
+      "title": "Your workspace",
+      "optional_module": false,
+      "status": "not started",
+      "passed": false,
+      "quiz": null,
+      "tests": {
+        "passed": 0,
+        "total": 0
+      },
+      "tasks": [],
+      "optional": {
+        "done": 0,
+        "total": 0
+      }
+    },
+    {
+      "slug": "git-commits",
+      "title": "Commits and history",
+      "optional_module": false,
+      "status": "not started",
+      "passed": false,
+      "quiz": null,
+      "tests": {
+        "passed": 0,
+        "total": 0
+      },
+      "tasks": [],
+      "optional": {
+        "done": 0,
+        "total": 0
+      }
+    },
+    {
+      "slug": "git-branches",
+      "title": "Branches",
+      "optional_module": false,
+      "status": "not started",
+      "passed": false,
+      "quiz": null,
+      "tests": {
+        "passed": 0,
+        "total": 0
+      },
+      "tasks": [],
+      "optional": {
+        "done": 0,
+        "total": 0
+      }
+    },
+    {
+      "slug": "git-pull-requests",
+      "title": "Pull requests on GitHub",
+      "optional_module": false,
+      "status": "not started",
+      "passed": false,
+      "quiz": null,
+      "tests": {
+        "passed": 0,
+        "total": 0
+      },
+      "tasks": [],
+      "optional": {
+        "done": 0,
+        "total": 0
+      }
+    },
+    {
+      "slug": "git-conflicts",
+      "title": "Merge conflicts",
+      "optional_module": false,
+      "status": "not started",
+      "passed": false,
+      "quiz": null,
+      "tests": {
+        "passed": 0,
+        "total": 0
+      },
+      "tasks": [],
+      "optional": {
+        "done": 0,
+        "total": 0
+      }
+    },
+    {
+      "slug": "git-remotes",
+      "title": "Remotes and syncing",
+      "optional_module": false,
+      "status": "not started",
+      "passed": false,
+      "quiz": null,
+      "tests": {
+        "passed": 0,
+        "total": 0
+      },
+      "tasks": [],
+      "optional": {
+        "done": 0,
+        "total": 0
+      }
+    },
+    {
+      "slug": "git-capstone",
+      "title": "Capstone: team workflow",
+      "optional_module": false,
+      "status": "not started",
+      "passed": false,
+      "quiz": null,
+      "tests": {
+        "passed": 0,
+        "total": 0
+      },
+      "tasks": [],
+      "optional": {
+        "done": 0,
+        "total": 0
+      }
+    },
+    {
+      "slug": "python-functions",
+      "title": "Your first Python functions",
+      "optional_module": false,
+      "status": "not started",
+      "passed": false,
+      "quiz": null,
+      "tests": {
+        "passed": 0,
+        "total": 0
+      },
+      "tasks": [],
+      "optional": {
+        "done": 0,
+        "total": 0
+      }
+    },
+    {
+      "slug": "python-lists",
+      "title": "Lists and loops in depth",
+      "optional_module": false,
+      "status": "not started",
+      "passed": false,
+      "quiz": null,
+      "tests": {
+        "passed": 0,
+        "total": 0
+      },
+      "tasks": [],
+      "optional": {
+        "done": 0,
+        "total": 0
+      }
+    },
+    {
+      "slug": "git-undo",
+      "title": "Undo anything: reflog and cherry-pick",
+      "optional_module": false,
+      "status": "not started",
+      "passed": false,
+      "quiz": null,
+      "tests": {
+        "passed": 0,
+        "total": 0
+      },
+      "tasks": [],
+      "optional": {
+        "done": 0,
+        "total": 0
+      }
+    },
+    {
+      "slug": "python-dicts",
+      "title": "Dictionaries and sets",
+      "optional_module": false,
+      "status": "not started",
+      "passed": false,
+      "quiz": null,
+      "tests": {
+        "passed": 0,
+        "total": 0
+      },
+      "tasks": [],
+      "optional": {
+        "done": 0,
+        "total": 0
+      }
+    },
+    {
+      "slug": "python-text",
+      "title": "Text processing",
+      "optional_module": false,
+      "status": "not started",
+      "passed": false,
+      "quiz": null,
+      "tests": {
+        "passed": 0,
+        "total": 0
+      },
+      "tasks": [],
+      "optional": {
+        "done": 0,
+        "total": 0
+      }
+    },
+    {
+      "slug": "python-files",
+      "title": "Files and paths",
+      "optional_module": false,
+      "status": "not started",
+      "passed": false,
+      "quiz": null,
+      "tests": {
+        "passed": 0,
+        "total": 0
+      },
+      "tasks": [],
+      "optional": {
+        "done": 0,
+        "total": 0
+      }
+    },
+    {
+      "slug": "python-errors",
+      "title": "Errors and exceptions",
+      "optional_module": false,
+      "status": "not started",
+      "passed": false,
+      "quiz": null,
+      "tests": {
+        "passed": 0,
+        "total": 0
+      },
+      "tasks": [],
+      "optional": {
+        "done": 0,
+        "total": 0
+      }
+    },
+    {
+      "slug": "python-testing",
+      "title": "Testing with pytest",
+      "optional_module": false,
+      "status": "not started",
+      "passed": false,
+      "quiz": null,
+      "tests": {
+        "passed": 0,
+        "total": 0
+      },
+      "tasks": [],
+      "optional": {
+        "done": 0,
+        "total": 0
+      }
+    },
+    {
+      "slug": "git-rebase",
+      "title": "Rewriting history: rebase",
+      "optional_module": false,
+      "status": "not started",
+      "passed": false,
+      "quiz": null,
+      "tests": {
+        "passed": 0,
+        "total": 0
+      },
+      "tasks": [],
+      "optional": {
+        "done": 0,
+        "total": 0
+      }
+    },
+    {
+      "slug": "python-packages",
+      "title": "Modules, packages and uv",
+      "optional_module": false,
+      "status": "not started",
+      "passed": false,
+      "quiz": null,
+      "tests": {
+        "passed": 0,
+        "total": 0
+      },
+      "tasks": [],
+      "optional": {
+        "done": 0,
+        "total": 0
+      }
+    },
+    {
+      "slug": "python-classes",
+      "title": "Classes and dataclasses",
+      "optional_module": false,
+      "status": "not started",
+      "passed": false,
+      "quiz": null,
+      "tests": {
+        "passed": 0,
+        "total": 0
+      },
+      "tasks": [],
+      "optional": {
+        "done": 0,
+        "total": 0
+      }
+    },
+    {
+      "slug": "python-sql",
+      "title": "Databases and SQL",
+      "optional_module": true,
+      "status": "not started",
+      "passed": false,
+      "quiz": null,
+      "tests": {
+        "passed": 0,
+        "total": 0
+      },
+      "tasks": [],
+      "optional": {
+        "done": 0,
+        "total": 0
+      }
+    },
+    {
+      "slug": "git-bisect",
+      "title": "Finding bugs with git bisect",
+      "optional_module": false,
+      "status": "not started",
+      "passed": false,
+      "quiz": null,
+      "tests": {
+        "passed": 0,
+        "total": 0
+      },
+      "tasks": [],
+      "optional": {
+        "done": 0,
+        "total": 0
+      }
+    },
+    {
+      "slug": "python-http",
+      "title": "HTTP and JSON APIs",
+      "optional_module": false,
+      "status": "not started",
+      "passed": false,
+      "quiz": null,
+      "tests": {
+        "passed": 0,
+        "total": 0
+      },
+      "tasks": [],
+      "optional": {
+        "done": 0,
+        "total": 0
+      }
+    },
+    {
+      "slug": "python-pydantic",
+      "title": "Type hints and Pydantic",
+      "optional_module": false,
+      "status": "not started",
+      "passed": false,
+      "quiz": null,
+      "tests": {
+        "passed": 0,
+        "total": 0
+      },
+      "tasks": [],
+      "optional": {
+        "done": 0,
+        "total": 0
+      }
+    },
+    {
+      "slug": "python-async",
+      "title": "Async Python",
+      "optional_module": false,
+      "status": "not started",
+      "passed": false,
+      "quiz": null,
+      "tests": {
+        "passed": 0,
+        "total": 0
+      },
+      "tasks": [],
+      "optional": {
+        "done": 0,
+        "total": 0
+      }
+    },
+    {
+      "slug": "git-releases",
+      "title": "Tags, releases and CI",
+      "optional_module": false,
+      "status": "not started",
+      "passed": false,
+      "quiz": null,
+      "tests": {
+        "passed": 0,
+        "total": 0
+      },
+      "tasks": [],
+      "optional": {
+        "done": 0,
+        "total": 0
+      }
+    },
+    {
+      "slug": "docker",
+      "title": "Containers with Docker",
+      "optional_module": true,
+      "status": "not started",
+      "passed": false,
+      "quiz": null,
+      "tests": {
+        "passed": 0,
+        "total": 0
+      },
+      "tasks": [],
+      "optional": {
+        "done": 0,
+        "total": 0
+      }
+    },
+    {
+      "slug": "docker-compose",
+      "title": "Multi-service apps with Docker Compose",
+      "optional_module": true,
+      "status": "not started",
+      "passed": false,
+      "quiz": null,
+      "tests": {
+        "passed": 0,
+        "total": 0
+      },
+      "tasks": [],
+      "optional": {
+        "done": 0,
+        "total": 0
+      }
+    },
+    {
+      "slug": "python-capstone",
+      "title": "Capstone: study tracker",
+      "optional_module": false,
+      "status": "not started",
+      "passed": false,
+      "quiz": null,
+      "tests": {
+        "passed": 0,
+        "total": 0
+      },
+      "tasks": [],
+      "optional": {
+        "done": 0,
+        "total": 0
+      }
+    },
+    {
+      "slug": "llm-basics",
+      "title": "How LLMs work, for builders",
+      "optional_module": false,
+      "status": "not started",
+      "passed": false,
+      "quiz": null,
+      "tests": {
+        "passed": 0,
+        "total": 0
+      },
+      "tasks": [],
+      "optional": {
+        "done": 0,
+        "total": 0
+      }
+    },
+    {
+      "slug": "llm-first-call",
+      "title": "Your first model call",
+      "optional_module": false,
+      "status": "not started",
+      "passed": false,
+      "quiz": null,
+      "tests": {
+        "passed": 0,
+        "total": 0
+      },
+      "tasks": [],
+      "optional": {
+        "done": 0,
+        "total": 0
+      }
+    },
+    {
+      "slug": "llm-prompting",
+      "title": "Prompt engineering",
+      "optional_module": false,
+      "status": "not started",
+      "passed": false,
+      "quiz": null,
+      "tests": {
+        "passed": 0,
+        "total": 0
+      },
+      "tasks": [],
+      "optional": {
+        "done": 0,
+        "total": 0
+      }
+    },
+    {
+      "slug": "llm-structured-output",
+      "title": "Structured output",
+      "optional_module": false,
+      "status": "not started",
+      "passed": false,
+      "quiz": null,
+      "tests": {
+        "passed": 0,
+        "total": 0
+      },
+      "tasks": [],
+      "optional": {
+        "done": 0,
+        "total": 0
+      }
+    },
+    {
+      "slug": "llm-tool-calling",
+      "title": "Tool calling",
+      "optional_module": false,
+      "status": "not started",
+      "passed": false,
+      "quiz": null,
+      "tests": {
+        "passed": 0,
+        "total": 0
+      },
+      "tasks": [],
+      "optional": {
+        "done": 0,
+        "total": 0
+      }
+    },
+    {
+      "slug": "llm-context",
+      "title": "Context engineering and memory",
+      "optional_module": false,
+      "status": "not started",
+      "passed": false,
+      "quiz": null,
+      "tests": {
+        "passed": 0,
+        "total": 0
+      },
+      "tasks": [],
+      "optional": {
+        "done": 0,
+        "total": 0
+      }
+    },
+    {
+      "slug": "llm-embeddings",
+      "title": "Embeddings and search",
+      "optional_module": false,
+      "status": "not started",
+      "passed": false,
+      "quiz": null,
+      "tests": {
+        "passed": 0,
+        "total": 0
+      },
+      "tasks": [],
+      "optional": {
+        "done": 0,
+        "total": 0
+      }
+    },
+    {
+      "slug": "llm-vector-db",
+      "title": "Vector databases",
+      "optional_module": false,
+      "status": "not started",
+      "passed": false,
+      "quiz": null,
+      "tests": {
+        "passed": 0,
+        "total": 0
+      },
+      "tasks": [],
+      "optional": {
+        "done": 0,
+        "total": 0
+      }
+    },
+    {
+      "slug": "llm-rag",
+      "title": "Retrieval-augmented generation (RAG)",
+      "optional_module": false,
+      "status": "not started",
+      "passed": false,
+      "quiz": null,
+      "tests": {
+        "passed": 0,
+        "total": 0
+      },
+      "tasks": [],
+      "optional": {
+        "done": 0,
+        "total": 0
+      }
+    },
+    {
+      "slug": "llm-evals",
+      "title": "Evals 1: test sets and metrics",
+      "optional_module": false,
+      "status": "not started",
+      "passed": false,
+      "quiz": null,
+      "tests": {
+        "passed": 0,
+        "total": 0
+      },
+      "tasks": [],
+      "optional": {
+        "done": 0,
+        "total": 0
+      }
+    }
+  ]
+}
