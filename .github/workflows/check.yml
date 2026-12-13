@@ -1,0 +1,74 @@
+# Grades your work every time you push.
+# Run the same checks in seconds in your Codespace with:  uv run course check
+name: Course check
+
+on:
+  push:            # every branch: Git modules are graded on refs, not just files
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write  # only used to update the separate `progress` branch
+
+concurrency:
+  group: course-check-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Where the embedding model is kept between runs (the retrieval modules, 31 onwards).
+  HF_HOME: ~/.cache/huggingface
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20  # the Docker modules build and run images
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # full history: Git modules read your commits
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          python-version: "3.12"
+
+      # The default groups: everything but `retrieval` (PyTorch and sentence-transformers, about
+      # 300 MB), which only the retrieval modules' checks use. It comes next, once you start one.
+      # `uv run --no-sync` from here on: the environment is exactly what these steps installed.
+      - name: Install
+        run: uv sync --frozen
+
+      - name: Do started modules need the embedding model?
+        id: models
+        run: uv run --no-sync course models --needed >> "$GITHUB_OUTPUT"
+
+      - name: Install PyTorch and sentence-transformers
+        if: steps.models.outputs.needed == 'true'
+        run: uv sync --frozen --group retrieval
+        env:
+          UV_HTTP_TIMEOUT: "300"  # PyTorch's wheel: uv's 30-second default is too tight
+
+      - name: Restore the embedding model
+        if: steps.models.outputs.needed == 'true'
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.HF_HOME }}
+          key: ${{ steps.models.outputs.cache-key }}
+
+      - name: Download the embedding model (only if it wasn't restored)
+        if: steps.models.outputs.needed == 'true'
+        run: uv run --no-sync course models
+
+      - name: Grade started modules
+        id: grade
+        run: uv run --no-sync course ci --progress-dir "$RUNNER_TEMP/progress"
+        env:
+          COURSE_IS_TEMPLATE: ${{ github.event.repository.is_template }}
+          HF_HUB_OFFLINE: "1"  # the model is on disk: checks never download
+
+      - name: Publish progress card
+        if: >-
+          always() && steps.grade.outcome != 'skipped' &&
+          github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          github.event.repository.is_template != true
+        run: uv run --no-sync course publish-progress "$RUNNER_TEMP/progress"

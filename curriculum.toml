@@ -1,0 +1,249 @@
+# The order learners follow. Folder names under modules/ are slugs, so new
+# modules can be inserted anywhere without renaming anything.
+
+[[module]]
+slug = "workspace"
+title = "Your workspace"
+track = "Start here"
+requires = []
+
+[[module]]
+slug = "git-commits"
+title = "Commits and history"
+track = "Git essentials"
+requires = ["workspace"]
+
+[[module]]
+slug = "git-branches"
+title = "Branches"
+track = "Git essentials"
+requires = ["git-commits"]
+
+[[module]]
+slug = "git-pull-requests"
+title = "Pull requests on GitHub"
+track = "Git essentials"
+requires = ["git-branches"]
+
+[[module]]
+slug = "git-conflicts"
+title = "Merge conflicts"
+track = "Git essentials"
+requires = ["git-branches"]
+
+[[module]]
+slug = "git-remotes"
+title = "Remotes and syncing"
+track = "Git essentials"
+requires = ["git-conflicts"]
+
+[[module]]
+slug = "git-capstone"
+title = "Capstone: team workflow"
+track = "Git essentials"
+requires = ["git-remotes"]
+
+[[module]]
+slug = "python-functions"
+title = "Your first Python functions"
+track = "Python"
+requires = ["workspace"]
+
+[[module]]
+slug = "python-lists"
+title = "Lists and loops in depth"
+track = "Python"
+requires = ["python-functions"]
+
+[[module]]
+slug = "git-undo"
+title = "Undo anything: reflog and cherry-pick"
+track = "Git, going deeper"
+requires = ["git-commits", "python-functions"]
+
+[[module]]
+slug = "python-dicts"
+title = "Dictionaries and sets"
+track = "Python"
+requires = ["python-lists"]
+
+[[module]]
+slug = "python-text"
+title = "Text processing"
+track = "Python"
+requires = ["python-dicts"]
+
+[[module]]
+slug = "python-files"
+title = "Files and paths"
+track = "Python"
+requires = ["python-text"]
+
+[[module]]
+slug = "python-errors"
+title = "Errors and exceptions"
+track = "Python"
+requires = ["python-files"]
+
+[[module]]
+slug = "python-testing"
+title = "Testing with pytest"
+track = "Python"
+requires = ["python-errors"]
+
+[[module]]
+slug = "git-rebase"
+title = "Rewriting history: rebase"
+track = "Git, going deeper"
+requires = ["git-undo"]
+
+[[module]]
+slug = "python-packages"
+title = "Modules, packages and uv"
+track = "Python"
+requires = ["python-testing"]
+
+[[module]]
+slug = "python-classes"
+title = "Classes and dataclasses"
+track = "Python"
+requires = ["python-packages"]
+
+[[module]]
+slug = "python-sql"
+title = "Databases and SQL"
+track = "Python"
+requires = ["python-classes"]
+optional = true
+
+[[module]]
+slug = "git-bisect"
+title = "Finding bugs with git bisect"
+track = "Git, going deeper"
+requires = ["git-rebase"]
+
+[[module]]
+slug = "python-http"
+title = "HTTP and JSON APIs"
+track = "Python"
+requires = ["python-classes"]
+
+[[module]]
+slug = "python-pydantic"
+title = "Type hints and Pydantic"
+track = "Python"
+requires = ["python-http"]
+
+[[module]]
+slug = "python-async"
+title = "Async Python"
+track = "Python"
+requires = ["python-http"]
+
+[[module]]
+slug = "git-releases"
+title = "Tags, releases and CI"
+track = "Git, going deeper"
+requires = ["git-bisect", "python-packages"]
+
+[[module]]
+slug = "docker"
+title = "Containers with Docker"
+track = "Python"
+requires = ["python-packages"]
+optional = true
+check_timeout = 600
+
+[[module]]
+slug = "docker-compose"
+title = "Multi-service apps with Docker Compose"
+track = "Python"
+requires = ["docker", "python-sql"]
+optional = true
+check_timeout = 900
+
+[[module]]
+slug = "python-capstone"
+title = "Capstone: study tracker"
+track = "Python"
+requires = ["python-pydantic", "git-releases"]
+check_timeout = 600
+
+[[module]]
+slug = "llm-basics"
+title = "How LLMs work, for builders"
+track = "LLM application engineering"
+requires = ["python-pydantic"]
+live = "uv run python work/llm-basics/solution.py"
+
+[[module]]
+slug = "llm-first-call"
+title = "Your first model call"
+track = "LLM application engineering"
+requires = ["llm-basics", "python-http"]
+live = "uv run python work/llm-first-call/solution.py"
+
+[[module]]
+slug = "llm-prompting"
+title = "Prompt engineering"
+track = "LLM application engineering"
+requires = ["llm-first-call"]
+live = "uv run python work/llm-prompting/run_eval.py"
+
+[[module]]
+slug = "llm-structured-output"
+title = "Structured output"
+track = "LLM application engineering"
+requires = ["llm-prompting", "python-pydantic"]
+live = "uv run python work/llm-structured-output/live.py"
+
+[[module]]
+slug = "llm-tool-calling"
+title = "Tool calling"
+track = "LLM application engineering"
+requires = ["llm-structured-output"]
+live = 'uv run python work/llm-tool-calling/planner.py "Book 3 hours of python the day before my exam."'
+
+[[module]]
+slug = "llm-context"
+title = "Context engineering and memory"
+track = "LLM application engineering"
+requires = ["llm-tool-calling"]
+live = "uv run python work/llm-context/chat.py --demo"
+
+[[module]]
+slug = "llm-embeddings"
+title = "Embeddings and search"
+track = "LLM application engineering"
+requires = ["llm-context"]
+needs_models = true
+check_timeout = 300
+live = "uv run python work/llm-embeddings/compare.py"
+live_needs = ["LLM_EMBED_MODEL"]
+
+[[module]]
+slug = "llm-vector-db"
+title = "Vector databases"
+track = "LLM application engineering"
+requires = ["llm-embeddings", "docker-compose"]
+live = "uv run python work/llm-vector-db/ask.py --demo"
+check_timeout = 900
+needs_models = true
+
+[[module]]
+slug = "llm-rag"
+title = "Retrieval-augmented generation (RAG)"
+track = "LLM application engineering"
+requires = ["llm-vector-db"]
+needs_models = true
+check_timeout = 300
+live = "uv run python work/llm-rag/ask.py"
+
+[[module]]
+slug = "llm-evals"
+title = "Evals 1: test sets and metrics"
+track = "LLM application engineering"
+requires = ["llm-rag"]
+needs_models = true
+check_timeout = 300
+live = "uv run python work/llm-evals/evals.py"

@@ -1,0 +1,678 @@
+"""The `course` command.
+
+Learner commands:   init, status, start, check, upgrade, fake-llm, live, models
+CI / maintainers:   ci, publish-progress, hash
+"""
+
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+from course import grading, progress, quiz, ui
+from course.config import (
+    Roots,
+    find_module,
+    find_repo_root,
+    load_curriculum,
+    load_settings,
+    repo_slug_from_url,
+    set_setting,
+)
+
+# Everything `course upgrade` may replace. Learner files (work/, course.toml) are never listed.
+COURSE_OWNED = [
+    "modules", "src/course", "tests", "scripts", ".claude/workflows", ".devcontainer", "docs", "data",
+    # The course's own workflows, one by one: learners add workflows of their own (Tags, releases and CI).
+    ".github/workflows/check.yml", ".github/workflows/platform.yml", ".github/workflows/release-please.yml",
+    "curriculum.toml", "pyproject.toml", "uv.lock", ".python-version", ".gitignore",
+    "README.md", "LICENSE", "LICENSE-CONTENT.md", "CHANGELOG.md",
+    "release-please-config.json", ".release-please-manifest.json",
+]
+
+PROGRESS_START = "<!-- progress:start -->"
+PROGRESS_END = "<!-- progress:end -->"
+
+
+# --------------------------------------------------------------------------- helpers
+
+
+def _roots(args) -> Roots:
+    work = Path(args.work_root).resolve() if getattr(args, "work_root", None) else find_repo_root()
+    if getattr(args, "course_root", None):
+        course = Path(args.course_root).resolve()
+    else:
+        # `course_root` in course.toml is for course evaluation only: it points a
+        # stripped learner copy at a hidden, complete course (scripts/eval_sandbox.py).
+        override = load_settings(work).get("course_root")
+        course = Path(override).resolve() if override else work
+    return Roots(course=course, work=work)
+
+
+def _git(*args: str, cwd: Path) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True)
+
+
+def _grade_all(roots: Roots) -> list[grading.ModuleResult]:
+    return [grading.grade_module(roots, m) for m in load_curriculum(roots.course)]
+
+
+def _next(results: list[grading.ModuleResult]) -> grading.ModuleResult | None:
+    """The first unfinished module, skipping optional ones (learners may skip them)."""
+    return next((r for r in results if not r.passed and not r.module.optional), None)
+
+
+# --------------------------------------------------------------------------- init
+
+
+def progress_block(repo: str) -> str:
+    raw = f"https://raw.githubusercontent.com/{repo}/progress/progress.svg"
+    page = f"https://github.com/{repo}/blob/progress/PROGRESS.md"
+    return (
+        f"{PROGRESS_START}\n"
+        f"[![My course progress]({raw})]({page})\n\n"
+        f"_Updated by GitHub Actions each time you push to `main`._\n"
+        f"{PROGRESS_END}"
+    )
+
+
+def apply_progress_block(readme: Path, repo: str) -> bool:
+    if not readme.is_file():
+        return False
+    text = readme.read_text()
+    pattern = re.compile(re.escape(PROGRESS_START) + r".*?" + re.escape(PROGRESS_END), re.DOTALL)
+    if not pattern.search(text):
+        return False
+    readme.write_text(pattern.sub(lambda _: progress_block(repo), text, count=1))
+    return True
+
+
+def detect_repo(work: Path) -> str | None:
+    if os.environ.get("GITHUB_REPOSITORY"):
+        return os.environ["GITHUB_REPOSITORY"]
+    r = _git("remote", "get-url", "origin", cwd=work)
+    return repo_slug_from_url(r.stdout) if r.returncode == 0 else None
+
+
+def cmd_init(args) -> int:
+    roots = _roots(args)
+    repo = args.repo or detect_repo(roots.work)
+    if repo and "github.com" in repo:  # a pasted URL: keep just "owner/name"
+        repo = repo_slug_from_url(repo) or repo
+    if not repo:
+        print("I couldn't work out your GitHub repo name. Run:  uv run course init --repo your-name/your-repo")
+        return 1
+    if not re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+", repo) or repo.lower() in (
+        "your-name/your-repo", "your-github-name/your-repo-name"
+    ):
+        print(f"'{repo}' doesn't look like a GitHub repo name. It should be your username, a slash, "
+              "and the repo name, as shown at the top of your repo's page, e.g. ada/learn-ai-engineering")
+        return 1
+    set_setting(roots.work, "repo", repo)
+    print(ui.green(f"✓ This copy of the course belongs to {repo}."))
+    if apply_progress_block(roots.work / "README.md", repo):
+        print("  Your README now shows your own progress card.")
+    else:
+        print(ui.yellow(
+            f"  ⚠  I couldn't add your progress card: README.md is missing the lines "
+            f"{PROGRESS_START} and {PROGRESS_END}.\n"
+            "     Restore README.md with `git checkout -- README.md`, then run `uv run course init` again."
+        ))
+        return 1
+    print("  Next:  uv run course status")
+    return 0
+
+
+# --------------------------------------------------------------------------- status / start / check
+
+
+def cmd_status(args) -> int:
+    roots = _roots(args)
+    results = _grade_all(roots)
+    print(ui.bold("Your progress"))
+    track = None
+    for i, r in enumerate(results, 1):
+        if r.module.track != track:
+            track = r.module.track
+            print(ui.dim(f"  {track}"))
+        title = r.module.title + (" (optional)" if r.module.optional else "")
+        print(f"  {ui.ICONS[r.status]} {i}. {title:<42} {ui.dim(r.status)}")
+    nxt = _next(results)
+    if nxt is None:
+        print(ui.green("\n🎓 Every module is complete."))
+    elif nxt.status == grading.NOT_STARTED:
+        print(f"\nNext:  uv run course start {nxt.module.slug}")
+    else:
+        print(f"\nNext:  uv run course check {nxt.module.slug}")
+    return 0
+
+
+def _run_setup(roots: Roots, slug: str, reset: bool) -> None:
+    setup_py = roots.module_dir(slug) / "setup.py"
+    if not setup_py.is_file():
+        return
+    scenario = roots.work / ".scenarios" / slug
+    if scenario.exists():
+        if not reset:
+            print(f"  Practice repo already exists: .scenarios/{slug}/  (use --reset-scenario for a fresh one)")
+            return
+        shutil.rmtree(scenario)
+    spec = importlib.util.spec_from_file_location(f"setup_{slug.replace('-', '_')}", setup_py)
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    mod.setup(scenario_dir=scenario, work_dir=roots.work_dir(slug))
+    print(f"  Created a practice repo at .scenarios/{slug}/  (open it with: cd .scenarios/{slug})")
+
+
+def cmd_start(args) -> int:
+    roots = _roots(args)
+    curriculum = load_curriculum(roots.course)
+    module = find_module(curriculum, args.module)
+    work_dir = roots.work_dir(module.slug)
+
+    if ensure_retrieval(roots, module, starting=True):
+        return 1
+    for req in module.requires:
+        if not grading.is_started(roots, req) or not grading.grade_module(roots, find_module(curriculum, req)).passed:
+            print(ui.yellow(f"⚠  Heads up: '{req}' isn't complete yet. This module builds on it."))
+
+    if work_dir.exists():
+        print(f"'{module.slug}' is already started: work/{module.slug}/")
+        _run_setup(roots, module.slug, args.reset_scenario)
+        return 0
+
+    starter = roots.module_dir(module.slug) / "starter"
+    if starter.is_dir():
+        shutil.copytree(starter, work_dir)
+    else:
+        work_dir.mkdir(parents=True)
+    questions = quiz.load_questions(roots.module_dir(module.slug))
+    if questions:
+        (work_dir / "quiz.yaml").write_text(quiz.answer_sheet(module.title, module.slug, questions))
+
+    print(ui.green(f"✓ Started: {module.title}"))
+    print(f"  Your files are in work/{module.slug}/")
+    _run_setup(roots, module.slug, reset=True)
+    print()
+    print(f"  1. Read      modules/{module.slug}/lesson.md")
+    print(f"  2. Answer    work/{module.slug}/quiz.yaml")
+    print(f"  3. Build     the project described at the end of the lesson")
+    print(f"  4. Check     uv run course check {module.slug}")
+    return 0
+
+
+def uncommitted_changes(work: Path, slugs: list[str]) -> list[str]:
+    """Files under the checked modules' work/ folders (or course.toml/README) not yet committed."""
+    paths = [f"work/{s}" for s in slugs] + ["course.toml", "README.md"]
+    r = _git("status", "--porcelain", "--untracked-files=all", "--", *paths, cwd=work)
+    if r.returncode != 0:
+        return []
+    return [line[3:] for line in r.stdout.splitlines() if line.strip()]
+
+
+def unpushed_commits(work: Path, slug: str) -> bool:
+    """True if commits that change what uncommitted_changes() looks at (work/<slug>, course.toml,
+    README.md) aren't on any remote branch yet, or if we can't tell (no remote, no git): the
+    safe answer is "yes, push"."""
+    paths = [f"work/{slug}", "course.toml", "README.md"]
+    r = _git("rev-list", "--count", "HEAD", "--not", "--remotes", "--", *paths, cwd=work)
+    if r.returncode != 0:
+        return True
+    return r.stdout.strip() != "0"
+
+
+def needs_commit_or_push(work: Path, slug: str) -> bool:
+    """Is there anything left to commit or push for this module? Unknown counts as yes."""
+    return bool(uncommitted_changes(work, [slug])) or unpushed_commits(work, slug)
+
+
+def warn_uncommitted(work: Path, slugs: list[str]) -> None:
+    changed = uncommitted_changes(work, slugs)
+    if not changed:
+        return
+    shown = "\n".join(f"       {c}" for c in changed[:8]) + ("\n       ..." if len(changed) > 8 else "")
+    print(ui.yellow(
+        "\n⚠  Not committed yet:\n" + shown + "\n"
+        "   Some checks above read your saved files, others your last commit. GitHub grades only\n"
+        "   what you commit and push, so commit these before you push.\n"
+        "   When you're happy:  git add -A  then  git commit -m \"...\"  then  git push"
+    ))
+
+
+def cmd_check(args) -> int:
+    roots = _roots(args)
+    curriculum = load_curriculum(roots.course)
+
+    if args.all:
+        targets = curriculum
+    elif args.modules:
+        targets = [find_module(curriculum, key) for key in args.modules]
+    else:
+        targets = [m for m in curriculum if grading.is_started(roots, m.slug)]
+
+    # Started modules that run the embedding model get its packages back first (once), if a
+    # plain `uv sync` removed them; if that fails, their checks still run and fail kindly, naming
+    # the fix. On an Intel Mac they're refused and left out; every other module is graded.
+    refused = False
+    need = [m for m in targets if m.needs_models and grading.is_started(roots, m.slug)]
+    if need and ensure_retrieval(roots, need[0]):
+        from course import embeddings
+
+        if embeddings.intel_mac():
+            refused = True
+            targets = [m for m in targets if m not in need]
+    results = [grading.grade_module(roots, m) for m in targets]
+
+    if args.json:
+        report = {
+            "course_version": args.course_version or "local",
+            "modules": [r.to_json() for r in results],
+        }
+        Path(args.json).write_text(json.dumps(report, indent=2))
+    else:
+        if not targets and refused:
+            return 1
+        if not targets:
+            first = curriculum[0]
+            print("You haven't started any modules yet, so there's nothing to check.")
+            print(f"Begin with:  uv run course start {first.slug}")
+            return 0
+        passed_slugs = {r.module.slug for r in results if r.passed}
+        for r in results:
+            missing = [q for q in r.module.requires if q not in passed_slugs and not (
+                grading.is_started(roots, q) and grading.grade_module(roots, find_module(curriculum, q)).passed
+            )] if r.status != grading.NOT_STARTED and not r.passed else []
+            if missing:
+                print(ui.yellow(f"\n⚠  '{r.module.slug}' builds on {', '.join(missing)}, which isn't complete yet."))
+            ui.print_result(r, verbose=args.verbose,
+                            needs_commit=not r.passed or needs_commit_or_push(roots.work, r.module.slug))
+        warn_uncommitted(roots.work, [r.module.slug for r in results if r.status != grading.NOT_STARTED])
+        print()
+
+    started = [r for r in results if r.status != grading.NOT_STARTED]
+    return 0 if all(r.passed for r in started) and not refused else 1
+
+
+# --------------------------------------------------------------------------- ci
+
+
+def trusted_course_root(work: Path) -> tuple[Path, str, bool]:
+    """Decide where CI takes the tests from. Returns (root, version, is_remote)."""
+    settings = load_settings(work)
+    upstream = settings.get("upstream", "")
+    version = settings.get("version", "unreleased")
+    upstream_slug = repo_slug_from_url(upstream) if upstream else None
+
+    if settings.get("course_root"):  # evaluation sandbox: grade against the hidden full course
+        print("Using the course at course_root (evaluation sandbox).")
+        return Path(settings["course_root"]).resolve(), "local", False
+
+    reason = None
+    if version in ("", "unreleased"):
+        reason = "course.toml says version = \"unreleased\""
+    elif not upstream or "OWNER/" in upstream:
+        reason = "course.toml has no upstream set"
+    elif os.environ.get("COURSE_IS_TEMPLATE") == "true":
+        reason = "this repository is the course template itself"
+    elif upstream_slug and os.environ.get("GITHUB_REPOSITORY", "").lower() == upstream_slug.lower():
+        reason = "this repository is the upstream"
+    if reason:
+        print(f"Using this repo's own tests ({reason}).")
+        return work, "local", False
+
+    dest = Path(tempfile.mkdtemp(prefix="course-upstream-"))
+    r = subprocess.run(
+        ["git", "clone", "--quiet", "--depth", "1", "--branch", version, upstream, str(dest)],
+        capture_output=True, text=True,
+    )
+    if r.returncode != 0:
+        raise SystemExit(f"Couldn't fetch the course at version {version} from {upstream}:\n{r.stderr}")
+    print(f"Using the official tests from {upstream} at {version}.")
+    return dest, version, True
+
+
+def summary_markdown(report: dict) -> str:
+    started = [m for m in report["modules"] if m["status"] != grading.NOT_STARTED]
+    lines = ["## Course check", ""]
+    if not started:
+        lines += [
+            "Nothing started yet, so there's nothing to grade. That's a ✅ pass.",
+            "",
+            "Next: run `uv run course start workspace` in your Codespace.",
+        ]
+    else:
+        lines += ["| Module | Status | Quiz | Project |", "|---|---|---|---|"]
+        for m in started:
+            q, t = m["quiz"], m["tests"]
+            quiz_cell = f"{q['correct']}/{q['total']}" if q else "–"
+            project_cell = f"{t['passed']}/{t['total']}" if t["total"] else "–"
+            icon = progress.ICON.get(m["status"], "")
+            lines.append(f"| {m['title']} | {icon} {m['status']} | {quiz_cell} | {project_cell} |")
+        if any(not m["passed"] for m in started):
+            lines += [
+                "",
+                "❌ means *not finished yet*, not that something is broken. Run "
+                "`uv run course check` in your Codespace for details and hints.",
+            ]
+    lines += ["", f"_Course version: `{report['course_version']}`_"]
+    return "\n".join(lines) + "\n"
+
+
+def cmd_ci(args) -> int:
+    work = Path(args.work_root).resolve() if args.work_root else find_repo_root()
+    course_root, version, remote = trusted_course_root(work)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        report_path = Path(tmp) / "report.json"
+        env = os.environ.copy()
+        env["PYTHONPATH"] = os.pathsep.join(p for p in [str(course_root / "src"), env.get("PYTHONPATH", "")] if p)
+        proc = subprocess.run(
+            [sys.executable, "-m", "course", "check", "--all",
+             "--course-root", str(course_root), "--work-root", str(work),
+             "--json", str(report_path), "--course-version", version],
+            env=env,
+        )
+        if not report_path.exists():
+            print("The checker crashed before writing a report.")
+            return 2
+        report = json.loads(report_path.read_text())
+
+    if remote:
+        shutil.rmtree(course_root, ignore_errors=True)
+
+    summary = summary_markdown(report)
+    print(summary)
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as fh:
+            fh.write(summary)
+    if args.progress_dir:
+        progress.write_artifacts(report, Path(args.progress_dir))
+    return proc.returncode
+
+
+def cmd_publish_progress(args) -> int:
+    root = find_repo_root()
+    print(progress.publish(Path(args.artifacts).resolve(), root))
+    return 0
+
+
+# --------------------------------------------------------------------------- upgrade
+
+
+def _latest_tag(upstream: str) -> str | None:
+    r = subprocess.run(["git", "ls-remote", "--tags", "--refs", upstream], capture_output=True, text=True)
+    tags = re.findall(r"refs/tags/(v\d+\.\d+\.\d+)$", r.stdout, re.MULTILINE)
+    return max(tags, key=lambda t: tuple(int(x) for x in t[1:].split("."))) if tags else None
+
+
+def cmd_upgrade(args) -> int:
+    work = find_repo_root()
+    settings = load_settings(work)
+    upstream = settings.get("upstream", "")
+    if not upstream or "OWNER/" in upstream:
+        print("course.toml has no upstream set, so there's nothing to upgrade from.")
+        return 1
+
+    dirty = _git("status", "--porcelain", cwd=work).stdout.strip()
+    if dirty:
+        print("You have uncommitted changes. Commit them first, so the upgrade can be undone if needed:")
+        print('  git add -A && git commit -m "Save work before upgrade"')
+        return 1
+
+    target = args.to or _latest_tag(upstream)
+    if not target:
+        print(f"No releases found at {upstream}.")
+        return 1
+    current = settings.get("version", "unreleased")
+    if target == current:
+        print(f"You're already on the latest version ({current}).")
+        return 0
+
+    with tempfile.TemporaryDirectory() as tmp:
+        src = Path(tmp) / "upstream"
+        r = subprocess.run(
+            ["git", "clone", "--quiet", "--depth", "1", "--branch", target, upstream, str(src)],
+            capture_output=True, text=True,
+        )
+        if r.returncode != 0:
+            print(f"Couldn't download version {target}: {r.stderr.strip()}")
+            return 1
+        for rel in COURSE_OWNED:
+            new, old = src / rel, work / rel
+            if old.is_dir():
+                shutil.rmtree(old)
+            elif old.exists():
+                old.unlink()
+            if new.is_dir():
+                shutil.copytree(new, old)
+            elif new.exists():
+                old.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(new, old)
+
+    set_setting(work, "version", target)
+    if settings.get("repo"):
+        apply_progress_block(work / "README.md", settings["repo"])
+    print(ui.green(f"✓ Upgraded the course from {current} to {target}."))
+    print("  Your work/ folder was not touched.")
+    print("  Review the changes with `git status`, then commit them:")
+    print(f'  git add -A && git commit -m "Upgrade course to {target}"')
+    return 0
+
+
+# --------------------------------------------------------------------------- fake-llm
+
+
+def cmd_fake_llm(args) -> int:
+    """Serve a module's fake model (modules/<slug>/fake_llm.json) until Ctrl+C."""
+    from course import fake_llm
+
+    roots = _roots(args)
+    path = roots.module_dir(args.module) / "fake_llm.json"
+    if not path.is_file():
+        have = sorted(p.parent.name for p in (roots.course / "modules").glob("*/fake_llm.json"))
+        print(f"Module '{args.module}' has no fake model. "
+              + (f"Modules that have one: {', '.join(have)}." if have else
+                 "No module has one yet."), file=sys.stderr)
+        return 1
+    module = next((m for m in load_curriculum(roots.course) if m.slug == args.module), None)
+    if module and ensure_retrieval(roots, module):
+        return 1
+    return fake_llm.serve(path, args.module, args.port)
+
+
+def cmd_live(args) -> int:
+    """Run a module's live command against the real model in .env, and record the run."""
+    from course import live
+
+    roots = _roots(args)
+    module = find_module(load_curriculum(roots.course), args.module)
+    if ensure_retrieval(roots, module):
+        return 1
+    return live.run(roots.work, module.slug, module.live, needs=module.live_needs)
+
+
+# --------------------------------------------------------------------------- the retrieval group
+
+
+def ensure_retrieval(roots: Roots, module, *, starting: bool = False) -> int:
+    """For a module with needs_models: make sure PyTorch and sentence-transformers (the
+    `retrieval` dependency group, not installed by default) are there, installing them if not.
+    Returns 0 when they are (or the module doesn't need them), 1 when they can't be.
+
+    It installs rather than only saying what to type: a beginner whose Codespace rebuild (or a
+    plain `uv sync`) removed them would otherwise meet a missing-package error in the middle of
+    a check. In CI (CI is set) it only says so: the workflow installs the group itself."""
+    if not module.needs_models:
+        return 0
+    from course import embeddings
+
+    if embeddings.intel_mac():
+        print(ui.yellow(f"⚠  {embeddings.INTEL_MAC_MESSAGE}"), file=sys.stderr)
+        return 1
+    if embeddings.retrieval_installed():
+        return 0
+    command = embeddings.INSTALL_COMMAND
+    uv = shutil.which("uv")
+    if os.environ.get("CI") or uv is None:
+        print(f"'{module.slug}' runs an embedding model, which needs PyTorch and "
+              "sentence-transformers, and they aren't installed. In the course folder, run:\n"
+              f"  {command}", file=sys.stderr)
+        return 1
+    if starting:
+        print(f"'{module.slug}' runs an embedding model on your computer, so first I'm installing "
+              "PyTorch (CPU-only) and sentence-transformers: about 300 MB to download and 1 GB on "
+              f"disk, once. It takes a few minutes.\n$ {command}", flush=True)
+    else:
+        print(f"'{module.slug}' needs PyTorch and sentence-transformers, and they aren't installed "
+              "(a plain `uv sync`, or rebuilding a Codespace, removes them). Putting them back now: "
+              f"about 300 MB to download, once.\n$ {command}", flush=True)
+    # PyTorch's wheel is 100-200 MB: uv's default 30-second read timeout is too short on a slow
+    # connection. A value the learner set wins.
+    env = {**os.environ, "UV_HTTP_TIMEOUT": os.environ.get("UV_HTTP_TIMEOUT", "300")}
+    result = subprocess.run([uv, "sync", "--group", "retrieval"], cwd=roots.work, env=env)
+    if result.returncode != 0 or not embeddings.retrieval_installed():
+        print(f"That didn't work (see uv's message above). Check your internet connection, then "
+              f"run `{command}` yourself in the course folder. If uv says it timed out, set the "
+              "UV_HTTP_TIMEOUT environment variable to 300 first.", file=sys.stderr)
+        return 1
+    print(ui.green("✓ PyTorch and sentence-transformers are installed."), flush=True)
+    return 0
+
+
+def models_needed(roots: Roots) -> bool:
+    """Whether a started module's checks run the embedding model (needs_models in curriculum.toml)."""
+    return any(m.needs_models and grading.is_started(roots, m.slug)
+               for m in load_curriculum(roots.course))
+
+
+def cmd_models(args) -> int:
+    """Download the course's pinned embedding model into the Hugging Face cache, once."""
+    from course import embeddings
+
+    if args.needed:  # for CI: GitHub step outputs, whether to fetch the model, and a cache key
+        needed = models_needed(_roots(args))
+        name = embeddings.MODEL.replace("/", "--")
+        print(f"needed={'true' if needed else 'false'}\ncache-key=hf-{name}-{embeddings.REVISION}")
+        return 0
+    folder = embeddings.cached_path()
+    if folder is not None:
+        size = embeddings.folder_size(folder) / 1e6
+        print(f"The embedding model {embeddings.MODEL} is already here: {folder} ({size:.0f} MB).")
+        return 0
+    print(f"Downloading the embedding model {embeddings.MODEL} (about 130 MB, once)...", flush=True)
+    try:
+        folder = embeddings.download()
+    except AssertionError as err:  # FriendlyFailure
+        print(getattr(err, "friendly", str(err)), file=sys.stderr)
+        return 1
+    size = embeddings.folder_size(folder) / 1e6
+    print(ui.green(f"✓ Saved {embeddings.MODEL} to {folder} ({size:.0f} MB). Checks use it "
+                   "from there, with no network."))
+    return 0
+
+
+# --------------------------------------------------------------------------- maintainers
+
+
+def cmd_hash(args) -> int:
+    """Print the answer hash for a quiz question (for course authors)."""
+    roots = _roots(args)
+    questions = {q["id"]: q for q in quiz.load_questions(roots.module_dir(args.module))}
+    if args.qid not in questions:
+        print(f"No question {args.qid} in modules/{args.module}/quiz.yaml")
+        return 1
+    q = questions[args.qid]
+    norm = quiz.normalise(q["type"], args.answer)
+    print(quiz.answer_hash(q["salt"], q["id"], norm))
+    return 0
+
+
+# --------------------------------------------------------------------------- entry point
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="course", description="Your hands-on course: Git → Python → AI engineering.")
+    sub = p.add_subparsers(dest="command", required=True)
+
+    def roots_args(sp):
+        sp.add_argument("--course-root", help=argparse.SUPPRESS)
+        sp.add_argument("--work-root", help=argparse.SUPPRESS)
+
+    sp = sub.add_parser("init", help="link this copy of the course to your GitHub repo")
+    sp.add_argument("--repo", help="your-name/your-repo (detected automatically in Codespaces)")
+    roots_args(sp)
+    sp.set_defaults(func=cmd_init)
+
+    sp = sub.add_parser("status", help="see every module and what to do next")
+    roots_args(sp)
+    sp.set_defaults(func=cmd_status)
+
+    sp = sub.add_parser("start", help="start a module (copies your starter files into work/)")
+    sp.add_argument("module", help="module name or number, e.g. workspace or 1")
+    sp.add_argument("--reset-scenario", action="store_true", help="rebuild the module's practice repo")
+    roots_args(sp)
+    sp.set_defaults(func=cmd_start)
+
+    sp = sub.add_parser("check", help="check your quiz and project (all started modules by default)")
+    sp.add_argument("modules", nargs="*", help="module names or numbers")
+    sp.add_argument("--all", action="store_true", help=argparse.SUPPRESS)
+    sp.add_argument("-v", "--verbose", action="store_true", help="also show the raw pytest output")
+    sp.add_argument("--json", help=argparse.SUPPRESS)
+    sp.add_argument("--course-version", help=argparse.SUPPRESS)
+    roots_args(sp)
+    sp.set_defaults(func=cmd_check)
+
+    sp = sub.add_parser("upgrade", help="update lessons and tests to the latest course release")
+    sp.add_argument("--to", help="a specific version, e.g. v0.2.0")
+    sp.set_defaults(func=cmd_upgrade)
+
+    sp = sub.add_parser("fake-llm", help="run a module's fake model server, for trying your code by hand")
+    sp.add_argument("module", help="module name, e.g. llm-first-call")
+    sp.add_argument("--port", type=int, default=8100, help="port to listen on (default 8100)")
+    roots_args(sp)
+    sp.set_defaults(func=cmd_fake_llm)
+
+    sp = sub.add_parser("live", help="run your code on a real model (from .env) and record the run")
+    sp.add_argument("module", help="module name or number, e.g. llm-first-call")
+    roots_args(sp)
+    sp.set_defaults(func=cmd_live)
+
+    sp = sub.add_parser("models", help="download the embedding model the retrieval modules use (once)")
+    sp.add_argument("--needed", action="store_true", help=argparse.SUPPRESS)
+    roots_args(sp)
+    sp.set_defaults(func=cmd_models)
+
+    sp = sub.add_parser("ci", help=argparse.SUPPRESS)
+    sp.add_argument("--progress-dir")
+    sp.add_argument("--work-root")
+    sp.set_defaults(func=cmd_ci)
+
+    sp = sub.add_parser("publish-progress", help=argparse.SUPPRESS)
+    sp.add_argument("artifacts")
+    sp.set_defaults(func=cmd_publish_progress)
+
+    sp = sub.add_parser("hash", help=argparse.SUPPRESS)
+    sp.add_argument("module")
+    sp.add_argument("qid")
+    sp.add_argument("answer")
+    roots_args(sp)
+    sp.set_defaults(func=cmd_hash)
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,154 @@
+# Changelog
+
+## [0.13.0](https://github.com/chukssomzzy/learn-ai-engineering/compare/v0.12.1...v0.13.0) (2026-12-13)
+
+
+### Features
+
+* embeddings, pgvector, a frozen lesson corpus and prompt-cache simulation for the retrieval modules ([#59](https://github.com/chukssomzzy/learn-ai-engineering/issues/59)) ([8ac8071](https://github.com/chukssomzzy/learn-ai-engineering/commit/8ac80716defeded4433aad28c9584f17fde2c312))
+* **llm-context:** module 30, Context engineering and memory: a long-chat assistant with budgets, summaries, memory and prompt caching ([#61](https://github.com/chukssomzzy/learn-ai-engineering/issues/61)) ([50630f6](https://github.com/chukssomzzy/learn-ai-engineering/commit/50630f62b398ff1c921f267f962b3d97c0b36b3f))
+* **llm-embeddings:** module 31, Embeddings and search: search the course lessons with local and hosted embeddings ([#63](https://github.com/chukssomzzy/learn-ai-engineering/issues/63)) ([65b55e9](https://github.com/chukssomzzy/learn-ai-engineering/commit/65b55e9b7019d2484e01800a753dc9126634a4e9))
+* **llm-evals:** module 34, Evals 1: test sets, recall@k, noise and answer metrics for the Q&A bot ([#66](https://github.com/chukssomzzy/learn-ai-engineering/issues/66)) ([7858887](https://github.com/chukssomzzy/learn-ai-engineering/commit/7858887f0420a575809f0202e8f09a7a1f4d0e50))
+* **llm-rag:** module 33, Retrieval-augmented generation: a course Q&A bot with citations ([#65](https://github.com/chukssomzzy/learn-ai-engineering/issues/65)) ([f8c9372](https://github.com/chukssomzzy/learn-ai-engineering/commit/f8c937224cb677992afb588de9e403705ffd366d))
+* **llm-vector-db:** module 32, Vector databases: lesson search in Postgres with pgvector ([#64](https://github.com/chukssomzzy/learn-ai-engineering/issues/64)) ([1fcd907](https://github.com/chukssomzzy/learn-ai-engineering/commit/1fcd9078cc9f86c66dc83c7237e6360d8b253816))
+
+## [0.12.1](https://github.com/chukssomzzy/learn-ai-engineering/compare/v0.12.0...v0.12.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* **devcontainer:** use the maintained 3-3.12-bookworm image so Codespaces build again ([#60](https://github.com/chukssomzzy/learn-ai-engineering/issues/60)) ([87d1c5a](https://github.com/chukssomzzy/learn-ai-engineering/commit/87d1c5a8c3b11cbc9a6e20bb2b0a600f120d9bb4))
+
+## [0.12.0](https://github.com/chukssomzzy/learn-ai-engineering/compare/v0.11.3...v0.12.0) (2026-12-12)
+
+
+### Features
+
+* fake model server, offline tokenizer and key-safety checks for the LLM track ([#45](https://github.com/chukssomzzy/learn-ai-engineering/issues/45)) ([431dbba](https://github.com/chukssomzzy/learn-ai-engineering/commit/431dbbaa59afc9094d1e5e73ba40e55cacb75976))
+* **llm-basics:** module 25, How LLMs work, for builders ([#48](https://github.com/chukssomzzy/learn-ai-engineering/issues/48)) ([3512d83](https://github.com/chukssomzzy/learn-ai-engineering/commit/3512d83ee9ce996be21788671736067757093e2a))
+* **llm-first-call:** your first model call: httpx, keys in .env, a chat, any provider, an Anthropic adapter, a live run ([#49](https://github.com/chukssomzzy/learn-ai-engineering/issues/49)) ([a29d973](https://github.com/chukssomzzy/learn-ai-engineering/commit/a29d97342184a38110ae1a28dac56a0b9b0ba138))
+* **llm-prompting:** module 27, Prompt engineering: a ticket classifier scored on a 20-ticket eval set ([#50](https://github.com/chukssomzzy/learn-ai-engineering/issues/50)) ([149ffe4](https://github.com/chukssomzzy/learn-ai-engineering/commit/149ffe4ffff63127f11e0cc55df78685ac9affd1))
+* **llm-structured-output:** email field extractor with schemas, cut-offs, refusals, retries and a live run ([#51](https://github.com/chukssomzzy/learn-ai-engineering/issues/51)) ([fcf3eba](https://github.com/chukssomzzy/learn-ai-engineering/commit/fcf3ebaea6b4d0c52530a21d74d7a7679deef8ff))
+* **llm-tool-calling:** module 29, Tool calling: a study-planner assistant ([#52](https://github.com/chukssomzzy/learn-ai-engineering/issues/52)) ([f1b5bed](https://github.com/chukssomzzy/learn-ai-engineering/commit/f1b5bed225fc60121be33e767b867bd7634c0a95))
+
+## [0.11.3](https://github.com/chukssomzzy/learn-ai-engineering/compare/v0.11.2...v0.11.3) (2026-12-11)
+
+
+### Bug Fixes
+
+* **python-capstone:** refuse a future --day, and extra words after report or streak ([#46](https://github.com/chukssomzzy/learn-ai-engineering/issues/46)) ([7dfc7fc](https://github.com/chukssomzzy/learn-ai-engineering/commit/7dfc7fca63d4f6b7506605d6696110953502988d))
+
+## [0.11.2](https://github.com/chukssomzzy/learn-ai-engineering/compare/v0.11.1...v0.11.2) (2026-12-11)
+
+
+### Bug Fixes
+
+* **python-capstone:** errors to stderr as python-packages teaches; right commands in messages; a time estimate; report bugs planted ([#42](https://github.com/chukssomzzy/learn-ai-engineering/issues/42)) ([5112f58](https://github.com/chukssomzzy/learn-ai-engineering/commit/5112f58da9ccad49afb3dd1be8d8ef9cc429a34f))
+
+## [0.11.1](https://github.com/chukssomzzy/learn-ai-engineering/compare/v0.11.0...v0.11.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **python-async:** Task 6 docstring says 429, plainer Task 3 failure, stricter backoff check ([#40](https://github.com/chukssomzzy/learn-ai-engineering/issues/40)) ([358f6e7](https://github.com/chukssomzzy/learn-ai-engineering/commit/358f6e7668441cc044b9a0b87dd7fbf8191a62e4))
+* **python-http:** sending a report with a key is now required Task 5; demo files in work/; quiz on auth ([#41](https://github.com/chukssomzzy/learn-ai-engineering/issues/41)) ([16ecaae](https://github.com/chukssomzzy/learn-ai-engineering/commit/16ecaaee9de637f6d10d5be45d5fae242c17be6a))
+* **python-packages:** Task 4 refuses a catch-all except; pip advice that works in a uv venv ([#39](https://github.com/chukssomzzy/learn-ai-engineering/issues/39)) ([7d8bd07](https://github.com/chukssomzzy/learn-ai-engineering/commit/7d8bd07263fa22f63c4b052cab9a8ede562aa75e))
+
+## [0.11.0](https://github.com/chukssomzzy/learn-ai-engineering/compare/v0.10.0...v0.11.0) (2026-12-11)
+
+
+### Features
+
+* **python-text:** real regular expressions, and an optional citation-markers task in place of phone_digits ([#26](https://github.com/chukssomzzy/learn-ai-engineering/issues/26)) ([7bf7391](https://github.com/chukssomzzy/learn-ai-engineering/commit/7bf739136b77a4e25261f9f1586d6a126d973739))
+
+
+### Bug Fixes
+
+* **git-branches:** put unfinished changes aside with git stash ([#20](https://github.com/chukssomzzy/learn-ai-engineering/issues/20)) ([863532b](https://github.com/chukssomzzy/learn-ai-engineering/commit/863532bf5a875f17f5da83ee4cdded67524f5506))
+* **python-async:** Task 6 retries a 429 too, as the lesson says ([#27](https://github.com/chukssomzzy/learn-ai-engineering/issues/27)) ([b18612b](https://github.com/chukssomzzy/learn-ai-engineering/commit/b18612bf4db6a4f91a57f569909950591bdef25c))
+
+## [0.10.0](https://github.com/chukssomzzy/learn-ai-engineering/compare/v0.9.0...v0.10.0) (2026-12-11)
+
+
+### Features
+
+* **python-http:** POST, json= and auth headers, 401/403/422/429, logging; two optional tasks ([#29](https://github.com/chukssomzzy/learn-ai-engineering/issues/29)) ([bdbf256](https://github.com/chukssomzzy/learn-ai-engineering/commit/bdbf2563c412f1cefe23142a3f6564116ede5a92))
+
+
+### Bug Fixes
+
+* **python-packages:** messages to stderr, logging, and venv, pip and requirements.txt ([#28](https://github.com/chukssomzzy/learn-ai-engineering/issues/28)) ([7d8875d](https://github.com/chukssomzzy/learn-ai-engineering/commit/7d8875df16e68cff31362f000fe8133fb0ccae7f))
+
+## [0.9.0](https://github.com/chukssomzzy/learn-ai-engineering/compare/v0.8.1...v0.9.0) (2026-12-11)
+
+
+### Features
+
+* **python-files:** generators, and an optional task to stream the entries ([#25](https://github.com/chukssomzzy/learn-ai-engineering/issues/25)) ([ce2d68f](https://github.com/chukssomzzy/learn-ai-engineering/commit/ce2d68f45ed85efec33611d617a04c3f3cfa1c61))
+
+
+### Bug Fixes
+
+* **git-commits:** a secret caught before the push, folder patterns and size limits in .gitignore, staging part of a file ([#22](https://github.com/chukssomzzy/learn-ai-engineering/issues/22)) ([b76586c](https://github.com/chukssomzzy/learn-ai-engineering/commit/b76586c57efef4d08a776fda5e958ef1afdf06cd))
+* **git-pull-requests:** how main is guarded at work, squash-merge teams, reviewing PRs opened by AI agents ([#23](https://github.com/chukssomzzy/learn-ai-engineering/issues/23)) ([a4f06f1](https://github.com/chukssomzzy/learn-ai-engineering/commit/a4f06f1333b47e3b4181b162510aa2ca442debb8))
+* **git-remotes:** Git on your own computer, and protected-branch rejections ([#24](https://github.com/chukssomzzy/learn-ai-engineering/issues/24)) ([09bad23](https://github.com/chukssomzzy/learn-ai-engineering/commit/09bad23fc702780cfbda08dbe00ce8ec207a8dc2))
+* **git-undo:** a secret or a too-big file in unpushed commits; revert keeps it in history ([#21](https://github.com/chukssomzzy/learn-ai-engineering/issues/21)) ([c088dc0](https://github.com/chukssomzzy/learn-ai-engineering/commit/c088dc0de0435c8b6de9ebc758839541d6261345))
+* **python-capstone:** the tests share a db fixture from conftest.py ([#31](https://github.com/chukssomzzy/learn-ai-engineering/issues/31)) ([7f07e09](https://github.com/chukssomzzy/learn-ai-engineering/commit/7f07e09add30f423c0225d73c64b34271fa446ea))
+* **python-testing:** writing your own fixtures and conftest.py; saving work before an AI assistant edits ([#30](https://github.com/chukssomzzy/learn-ai-engineering/issues/30)) ([261912c](https://github.com/chukssomzzy/learn-ai-engineering/commit/261912c190012f44e12d19097a2e6525e751db98))
+
+## [0.8.1](https://github.com/chukssomzzy/learn-ai-engineering/compare/v0.8.0...v0.8.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* evaluation leftovers across nine modules, and the revised LLM track plan ([#17](https://github.com/chukssomzzy/learn-ai-engineering/issues/17)) ([90985f6](https://github.com/chukssomzzy/learn-ai-engineering/commit/90985f6cf8f173c8c9eed52a1f95cb5664a7384c))
+
+## [0.8.0](https://github.com/chukssomzzy/learn-ai-engineering/compare/v0.7.0...v0.8.0) (2026-12-09)
+
+
+### Features
+
+* Python capstone, the study tracker ([#15](https://github.com/chukssomzzy/learn-ai-engineering/issues/15)) ([5daa1e7](https://github.com/chukssomzzy/learn-ai-engineering/commit/5daa1e7e01c760045267f5267cd2155b5ebd176e))
+
+## [0.7.0](https://github.com/chukssomzzy/learn-ai-engineering/compare/v0.6.0...v0.7.0) (2026-12-09)
+
+
+### Features
+
+* HTTP, Pydantic, async, tags and releases, Docker and Compose modules ([#13](https://github.com/chukssomzzy/learn-ai-engineering/issues/13)) ([7ab61ec](https://github.com/chukssomzzy/learn-ai-engineering/commit/7ab61eccc16dcd5e33c1a323e23ca59a6f9835b1))
+
+## [0.6.0](https://github.com/chukssomzzy/learn-ai-engineering/compare/v0.5.0...v0.6.0) (2026-12-08)
+
+
+### Features
+
+* packages, classes, SQL (optional) and git bisect modules ([#11](https://github.com/chukssomzzy/learn-ai-engineering/issues/11)) ([a54fbc7](https://github.com/chukssomzzy/learn-ai-engineering/commit/a54fbc79bc69f81318bf5a2ace9eabea47309a6e))
+
+## [0.5.0](https://github.com/chukssomzzy/learn-ai-engineering/compare/v0.4.0...v0.5.0) (2026-12-06)
+
+
+### Features
+
+* finish Python foundations (files, errors, testing, rebase) ([#9](https://github.com/chukssomzzy/learn-ai-engineering/issues/9)) ([8d8a47f](https://github.com/chukssomzzy/learn-ai-engineering/commit/8d8a47f3e1db6c32364b2c7bf6aae16cd51c934f))
+
+## [0.4.0](https://github.com/chukssomzzy/learn-ai-engineering/compare/v0.3.0...v0.4.0) (2026-12-06)
+
+
+### Features
+
+* add the Python foundations modules ([#6](https://github.com/chukssomzzy/learn-ai-engineering/issues/6)) ([e9c9610](https://github.com/chukssomzzy/learn-ai-engineering/commit/e9c9610770abfcc362c539abdf59d6c6671f23ee))
+* complete the Git essentials track ([#5](https://github.com/chukssomzzy/learn-ai-engineering/issues/5)) ([40d56ce](https://github.com/chukssomzzy/learn-ai-engineering/commit/40d56ced6618d5aa5addd7db0cdd2b7a76ad8569))
+
+## [0.3.0](https://github.com/chukssomzzy/learn-ai-engineering/compare/v0.2.0...v0.3.0) (2026-12-06)
+
+
+### Features
+
+* build each module's project in tasks, easy to hard ([#3](https://github.com/chukssomzzy/learn-ai-engineering/issues/3)) ([04205b0](https://github.com/chukssomzzy/learn-ai-engineering/commit/04205b0826fa4ddaf3d342090ba8f85ef957155e))
+
+## [0.2.0](https://github.com/chukssomzzy/learn-ai-engineering/compare/v0.1.0...v0.2.0) (2026-12-05)
+
+
+### Features
+
+* module evaluation workflow, evaluation-driven module fixes, and release-please ([#1](https://github.com/chukssomzzy/learn-ai-engineering/issues/1)) ([abf8fe1](https://github.com/chukssomzzy/learn-ai-engineering/commit/abf8fe16259bd43d77701622e39ed480835a6cb0))
