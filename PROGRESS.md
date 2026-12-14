@@ -1,10 +1,10 @@
 # Course progress
 
-**0 / 34 modules complete.** Next up: **Your workspace** (`uv run course start workspace`)
+**1 / 34 modules complete.** Next up: **Commits and history** (`uv run course start git-commits`)
 
 | # | Module | Status | Quiz | Project |
 |---|---|---|---|---|
-| 1 | Your workspace | ⬜ not started | – | – |
+| 1 | Your workspace | ✅ passed | 6/6 | 4/7 |
 | 2 | Commits and history | ⬜ not started | – | – |
 | 3 | Branches | ⬜ not started | – | – |
 | 4 | Pull requests on GitHub | ⬜ not started | – | – |

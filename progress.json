@@ -5,17 +5,40 @@
       "slug": "workspace",
       "title": "Your workspace",
       "optional_module": false,
-      "status": "not started",
-      "passed": false,
-      "quiz": null,
-      "tests": {
-        "passed": 0,
-        "total": 0
+      "status": "passed",
+      "passed": true,
+      "quiz": {
+        "passed": true,
+        "correct": 6,
+        "total": 6
       },
-      "tasks": [],
+      "tests": {
+        "passed": 4,
+        "total": 7
+      },
+      "tasks": [
+        {
+          "number": 1,
+          "title": "Link the course to your repo",
+          "optional": false,
+          "passed": true
+        },
+        {
+          "number": 2,
+          "title": "Introduce yourself",
+          "optional": false,
+          "passed": true
+        },
+        {
+          "number": 3,
+          "title": "Add your goals in a second commit",
+          "optional": true,
+          "passed": false
+        }
+      ],
       "optional": {
         "done": 0,
-        "total": 0
+        "total": 1
       }
     },
     {
