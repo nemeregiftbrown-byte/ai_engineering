@@ -1,0 +1,49 @@
+# Quiz: Your workspace
+#
+# Read the lesson first:  modules/workspace/lesson.md
+# Write each answer after the colon, then run:  uv run course check workspace
+#
+#   one letter      ->  q1: b
+#   several letters ->  q2: a, c
+#   a command/word  ->  q3: git status
+
+
+# q1. What is a repository?
+#     a) A cloud computer that runs your code
+#     b) A project folder that Git tracks, including the history of every change
+#     c) A Python program that checks your work
+#     d) A zip file backup of your project
+q1: b
+
+# q2. In this course, which folder should you edit?
+#     a) modules/
+#     b) src/
+#     c) work/
+#     d) Any folder you like
+q2: c
+
+# q3. Type the full command that checks your quiz and project in a few seconds.
+#     (type the exact answer)
+q3: uv run course check
+
+# q4. What does a commit do?
+#     a) Uploads your files to GitHub
+#     b) Records a snapshot of your changes in your repo's history, with a message
+#     c) Deletes old versions of your files
+#     d) Runs the course's tests
+q4: b
+
+# q5. What does `git push` do?
+#     a) Sends your commits to GitHub
+#     b) Saves the file you're editing
+#     c) Creates a new Codespace
+#     d) Downloads the latest course
+q5: a
+
+# q6. You push, and the Actions tab shows a red cross for a module you're still
+#     working on. What does it mean?
+#     a) You broke the course and need to start again
+#     b) GitHub is having problems
+#     c) That module isn't finished yet
+#     d) Your push failed
+q6: c

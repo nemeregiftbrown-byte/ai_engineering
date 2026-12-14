@@ -13,7 +13,9 @@ build a **project**. Automatic checks tell you, in seconds, exactly what's
 done and what isn't.
 
 <!-- progress:start -->
-_Your progress card appears here after you run `uv run course init`._
+[![My course progress](https://raw.githubusercontent.com/nemeregiftbrown-byte/ai_engineering/progress/progress.svg)](https://github.com/nemeregiftbrown-byte/ai_engineering/blob/progress/PROGRESS.md)
+
+_Updated by GitHub Actions each time you push to `main`._
 <!-- progress:end -->
 
 ## Start here
