@@ -1,7 +1,7 @@
 # Hello!
 
-My name is ___.
+My name is Gift.
 
-I want to learn to code because ___.
+I want to learn to code because love.
 
-One thing I'd like to build one day: ___.
+One thing I'd like to build one day: python.
