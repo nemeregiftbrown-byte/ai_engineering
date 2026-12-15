@@ -4,7 +4,7 @@
 
 | # | Module | Status | Quiz | Project |
 |---|---|---|---|---|
-| 1 | Your workspace | ✅ passed | 6/6 | 5/7 |
+| 1 | Your workspace | ✅ passed ⭐ | 6/6 | 7/7 |
 | 2 | Commits and history | ⬜ not started | – | – |
 | 3 | Branches | ⬜ not started | – | – |
 | 4 | Pull requests on GitHub | ⬜ not started | – | – |

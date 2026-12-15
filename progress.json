@@ -13,7 +13,7 @@
         "total": 6
       },
       "tests": {
-        "passed": 5,
+        "passed": 7,
         "total": 7
       },
       "tasks": [
@@ -33,11 +33,11 @@
           "number": 3,
           "title": "Add your goals in a second commit",
           "optional": true,
-          "passed": false
+          "passed": true
         }
       ],
       "optional": {
-        "done": 0,
+        "done": 1,
         "total": 1
       }
     },
