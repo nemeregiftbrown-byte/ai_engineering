@@ -1,0 +1,58 @@
+# Quiz: Commits and history
+#
+# Read the lesson first:  modules/git-commits/lesson.md
+# Write each answer after the colon, then run:  uv run course check git-commits
+#
+#   one letter      ->  q1: b
+#   several letters ->  q2: a, c
+#   a command/word  ->  q3: git status
+
+
+# q1. You edited a file and ran `git add` on it. Where is that change now?
+#     a) In the history, as a commit
+#     b) In the staging area, ready for the next commit
+#     c) On GitHub
+#     d) Nowhere until you save the file again
+q1:
+
+# q2. Which git command shows which files are changed, staged or untracked? (type
+#     the full command)
+#     (type the exact answer)
+q2:
+
+# q3. Which of these does a commit record?
+#     a) A snapshot of every tracked file, with your staged changes
+#     b) A message describing the change
+#     c) A link to its parent commit
+#     d) Every file on your computer
+#     (choose ALL that are true)
+q3:
+
+# q4. Which is the best commit message for a commit that adds a second journal
+#     entry?
+#     a) stuff
+#     b) journal: add day 2
+#     c) Added day 2 and fixed the README and renamed some files
+#     d) asdfgh
+q4:
+
+# q5. You committed notes.tmp last week, and today you add `*.tmp` to .gitignore.
+#     What happens to notes.tmp?
+#     a) Git deletes it
+#     b) Git stops tracking it automatically
+#     c) Git keeps tracking it until you run `git rm --cached notes.tmp`
+#     d) The commit from last week disappears
+q5:
+
+# q6. Which git command shows the history, one line per commit? (type the full
+#     command, with the option)
+#     (type the exact answer)
+q6:
+
+# q7. GitHub refuses your push and says `Push cannot contain secrets`. What should
+#     you do?
+#     a) Click the link that lets you push it anyway
+#     b) Delete the file, make a new commit, and push again
+#     c) Take the key out of your unpushed commits, then push (and replace the key if it was ever public)
+#     d) Run `git revert` on the commit, then push
+q7:
