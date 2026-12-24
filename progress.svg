@@ -1,8 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="480" height="110" viewBox="0 0 480 110" role="img" aria-label="Course progress: 1 of 34 modules complete">
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="110" viewBox="0 0 480 110" role="img" aria-label="Course progress: 1 of 48 modules complete">
   <rect width="480" height="110" rx="10" fill="#0d1117"/>
   <text x="20" y="32" fill="#e6edf3" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="18" font-weight="600">Course progress</text>
-  <text x="460" y="32" fill="#7d8590" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14" text-anchor="end">1 / 34 modules</text>
+  <text x="460" y="32" fill="#7d8590" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14" text-anchor="end">1 / 48 modules</text>
   <rect x="20" y="48" width="440" height="14" rx="7" fill="#21262d"/>
-  <rect x="20" y="48" width="12" height="14" rx="7" fill="#2ea043"/>
+  <rect x="20" y="48" width="9" height="14" rx="7" fill="#2ea043"/>
   <text x="20" y="90" fill="#7d8590" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14">Next: Commits and history</text>
 </svg>

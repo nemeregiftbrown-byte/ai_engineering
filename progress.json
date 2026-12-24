@@ -1,5 +1,5 @@
 {
-  "course_version": "v0.13.0",
+  "course_version": "v0.18.0",
   "modules": [
     {
       "slug": "workspace",
@@ -45,9 +45,13 @@
       "slug": "git-commits",
       "title": "Commits and history",
       "optional_module": false,
-      "status": "not started",
+      "status": "quiz to finish",
       "passed": false,
-      "quiz": null,
+      "quiz": {
+        "passed": false,
+        "correct": 0,
+        "total": 7
+      },
       "tests": {
         "passed": 0,
         "total": 0
@@ -639,6 +643,278 @@
     {
       "slug": "llm-evals",
       "title": "Evals 1: test sets and metrics",
+      "optional_module": false,
+      "status": "not started",
+      "passed": false,
+      "quiz": null,
+      "tests": {
+        "passed": 0,
+        "total": 0
+      },
+      "tasks": [],
+      "optional": {
+        "done": 0,
+        "total": 0
+      }
+    },
+    {
+      "slug": "llm-retrieval-tuning",
+      "title": "Retrieval tuning",
+      "optional_module": false,
+      "status": "not started",
+      "passed": false,
+      "quiz": null,
+      "tests": {
+        "passed": 0,
+        "total": 0
+      },
+      "tasks": [],
+      "optional": {
+        "done": 0,
+        "total": 0
+      }
+    },
+    {
+      "slug": "llm-judges",
+      "title": "Evals 2: judges and regression gates",
+      "optional_module": false,
+      "status": "not started",
+      "passed": false,
+      "quiz": null,
+      "tests": {
+        "passed": 0,
+        "total": 0
+      },
+      "tasks": [],
+      "optional": {
+        "done": 0,
+        "total": 0
+      }
+    },
+    {
+      "slug": "llm-agents",
+      "title": "Agents from scratch",
+      "optional_module": false,
+      "status": "not started",
+      "passed": false,
+      "quiz": null,
+      "tests": {
+        "passed": 0,
+        "total": 0
+      },
+      "tasks": [],
+      "optional": {
+        "done": 0,
+        "total": 0
+      }
+    },
+    {
+      "slug": "llm-mcp",
+      "title": "MCP: servers and clients",
+      "optional_module": false,
+      "status": "not started",
+      "passed": false,
+      "quiz": null,
+      "tests": {
+        "passed": 0,
+        "total": 0
+      },
+      "tasks": [],
+      "optional": {
+        "done": 0,
+        "total": 0
+      }
+    },
+    {
+      "slug": "llm-agent-frameworks",
+      "title": "Agent frameworks and multi-agent",
+      "optional_module": false,
+      "status": "not started",
+      "passed": false,
+      "quiz": null,
+      "tests": {
+        "passed": 0,
+        "total": 0
+      },
+      "tasks": [],
+      "optional": {
+        "done": 0,
+        "total": 0
+      }
+    },
+    {
+      "slug": "llm-open-models",
+      "title": "Open models: Hugging Face and Ollama",
+      "optional_module": false,
+      "status": "not started",
+      "passed": false,
+      "quiz": null,
+      "tests": {
+        "passed": 0,
+        "total": 0
+      },
+      "tasks": [],
+      "optional": {
+        "done": 0,
+        "total": 0
+      }
+    },
+    {
+      "slug": "llm-training-basics",
+      "title": "Training basics",
+      "optional_module": false,
+      "status": "not started",
+      "passed": false,
+      "quiz": null,
+      "tests": {
+        "passed": 0,
+        "total": 0
+      },
+      "tasks": [],
+      "optional": {
+        "done": 0,
+        "total": 0
+      }
+    },
+    {
+      "slug": "llm-finetune-data",
+      "title": "Fine-tuning vs RAG, and the data",
+      "optional_module": false,
+      "status": "not started",
+      "passed": false,
+      "quiz": null,
+      "tests": {
+        "passed": 0,
+        "total": 0
+      },
+      "tasks": [],
+      "optional": {
+        "done": 0,
+        "total": 0
+      }
+    },
+    {
+      "slug": "llm-finetune",
+      "title": "Fine-tune an open model",
+      "optional_module": false,
+      "status": "not started",
+      "passed": false,
+      "quiz": null,
+      "tests": {
+        "passed": 0,
+        "total": 0
+      },
+      "tasks": [],
+      "optional": {
+        "done": 0,
+        "total": 0
+      }
+    },
+    {
+      "slug": "llm-multimodal",
+      "title": "Multimodal AI",
+      "optional_module": true,
+      "status": "not started",
+      "passed": false,
+      "quiz": null,
+      "tests": {
+        "passed": 0,
+        "total": 0
+      },
+      "tasks": [],
+      "optional": {
+        "done": 0,
+        "total": 0
+      }
+    },
+    {
+      "slug": "llm-observability",
+      "title": "Observability and tracing",
+      "optional_module": false,
+      "status": "not started",
+      "passed": false,
+      "quiz": null,
+      "tests": {
+        "passed": 0,
+        "total": 0
+      },
+      "tasks": [],
+      "optional": {
+        "done": 0,
+        "total": 0
+      }
+    },
+    {
+      "slug": "llm-reliability",
+      "title": "Reliability, latency and cost",
+      "optional_module": false,
+      "status": "not started",
+      "passed": false,
+      "quiz": null,
+      "tests": {
+        "passed": 0,
+        "total": 0
+      },
+      "tasks": [],
+      "optional": {
+        "done": 0,
+        "total": 0
+      }
+    },
+    {
+      "slug": "llm-safety",
+      "title": "Safety, security and guardrails",
+      "optional_module": false,
+      "status": "not started",
+      "passed": false,
+      "quiz": null,
+      "tests": {
+        "passed": 0,
+        "total": 0
+      },
+      "tasks": [],
+      "optional": {
+        "done": 0,
+        "total": 0
+      }
+    },
+    {
+      "slug": "llm-api",
+      "title": "Serving with FastAPI",
+      "optional_module": false,
+      "status": "not started",
+      "passed": false,
+      "quiz": null,
+      "tests": {
+        "passed": 0,
+        "total": 0
+      },
+      "tasks": [],
+      "optional": {
+        "done": 0,
+        "total": 0
+      }
+    },
+    {
+      "slug": "llm-model-serving",
+      "title": "Serving open models fast",
+      "optional_module": true,
+      "status": "not started",
+      "passed": false,
+      "quiz": null,
+      "tests": {
+        "passed": 0,
+        "total": 0
+      },
+      "tasks": [],
+      "optional": {
+        "done": 0,
+        "total": 0
+      }
+    },
+    {
+      "slug": "llm-deployment",
+      "title": "Deployment",
       "optional_module": false,
       "status": "not started",
       "passed": false,
