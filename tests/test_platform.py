@@ -61,7 +61,9 @@ def test_upgrade_replaces_course_files_only(learner, upstream):
     own_workflow = learner / ".github/workflows/package-ci.yml"
     own_workflow.parent.mkdir(parents=True, exist_ok=True)
     own_workflow.write_text("name: My package\n")
-    commit_all(learner, "My workflow")
+    evals = learner / ".github/workflows/evals.yml"  # module 36's regression gate
+    evals.write_text("name: Evals\n")
+    commit_all(learner, "My workflows")
 
     lesson = upstream / "modules/python-functions/lesson.md"
     lesson.write_text(lesson.read_text() + "\nNew section in v0.2.0.\n")
@@ -73,11 +75,135 @@ def test_upgrade_replaces_course_files_only(learner, upstream):
     assert r.returncode == 0, r.stdout + r.stderr
     assert "New section in v0.2.0." in (learner / "modules/python-functions/lesson.md").read_text()
     assert (learner / "work/python-functions/solution.py").read_text() == solution
-    assert own_workflow.read_text() == "name: My package\n"  # a learner's own workflow survives
+    assert own_workflow.read_text() == "name: My package\n"  # a learner's own workflows survive
+    assert evals.read_text() == "name: Evals\n"
+    assert (learner / ".github/workflows/check.yml").is_file()  # the course's own are delivered
     settings = (learner / "course.toml").read_text()
     assert 'version = "v0.2.0"' in settings and 'repo = "ada/my-course"' in settings
     assert 'upstream = "' + str(upstream) in settings  # learner's own settings kept
     assert "ada/my-course/progress" in (learner / "README.md").read_text()
+    assert "work/ folder was not touched" in r.stdout  # no starter changed, so nothing to refresh
+
+
+def release(upstream, version="v0.2.0"):
+    set_setting(upstream, "version", version)
+    commit_all(upstream, f"Course {version}")
+    git(upstream, "tag", version)
+
+
+def test_upgrade_refreshes_given_files_the_learner_never_changed(learner, upstream):
+    """A fixed starter file (like the shared assistant.py) reaches a module already started."""
+    start(learner, "python-functions")
+    commit_all(learner, "Started")
+    starter = upstream / "modules/python-functions/starter"
+    fixed = (starter / "solution.py").read_text() + "\n# Fixed in v0.2.0.\n"
+    (starter / "solution.py").write_text(fixed)
+    (starter / "data.txt").write_text("new in v0.2.0\n")
+    other = upstream / "modules/docker/starter"  # a module the learner hasn't started
+    (other / "new.txt").write_text("x\n")
+    release(upstream)
+
+    r = course(learner, "upgrade")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (learner / "work/python-functions/solution.py").read_text() == fixed
+    assert (learner / "work/python-functions/data.txt").read_text() == "new in v0.2.0\n"
+    assert "work/python-functions/solution.py" in r.stdout
+    assert "work/python-functions/data.txt" in r.stdout
+    assert "work/ folder was not touched" not in r.stdout
+    assert not (learner / "work/docker").exists()  # never starts a module
+
+
+def test_upgrade_keeps_a_given_file_the_learner_edited(learner, upstream):
+    start(learner, "python-functions")
+    python_functions.solve(learner)
+    commit_all(learner, "My work")
+    mine = (learner / "work/python-functions/solution.py").read_bytes()
+    starter = upstream / "modules/python-functions/starter"
+    (starter / "solution.py").write_text((starter / "solution.py").read_text() + "\n# Fixed.\n")
+    release(upstream)
+
+    r = course(learner, "upgrade")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (learner / "work/python-functions/solution.py").read_bytes() == mine
+    assert "yours was kept" in r.stdout
+    assert "git diff -- modules/python-functions/starter/solution.py" in r.stdout
+
+
+def test_a_starter_file_the_learner_deleted_stays_deleted(tmp_path):
+    from course.cli import _starter_files, refresh_starters
+
+    starter = tmp_path / "modules/demo/starter"
+    starter.mkdir(parents=True)
+    (starter / "a.py").write_text("old\n")
+    (tmp_path / "work/demo").mkdir(parents=True)  # started, then a.py deleted by the learner
+    old = _starter_files(tmp_path)
+    (starter / "a.py").write_text("new\n")
+    assert refresh_starters(tmp_path, old) == {"updated": [], "added": [], "kept": []}
+    assert not (tmp_path / "work/demo/a.py").exists()
+
+
+def add_quiz_question(module_dir, qid="q2"):
+    """The course adds a question to a module's quiz after a learner started it."""
+    import yaml
+    from course import quiz
+
+    path = module_dir / "quiz.yaml"
+    data = yaml.safe_load(path.read_text())
+    data["questions"].append({
+        "id": qid, "type": "choice", "prompt": "Pick b", "options": {"a": "No", "b": "Yes"},
+        "salt": "testsalt", "answers": [quiz.answer_hash("testsalt", qid, "b")],
+    })
+    path.write_text(yaml.safe_dump(data))
+
+
+def test_upgrade_adds_new_quiz_questions_to_answer_sheets(learner, upstream):
+    start(learner, "python-functions")  # answers q1
+    commit_all(learner, "My answers")
+    add_quiz_question(upstream / "modules/python-functions")
+    set_setting(upstream, "version", "v0.2.0")
+    commit_all(upstream, "Course v0.2.0")
+    git(upstream, "tag", "v0.2.0")
+
+    r = course(learner, "upgrade")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "python-functions: q2" in r.stdout
+    sheet = (learner / "work/python-functions/quiz.yaml").read_text()
+    assert sheet.startswith("q1: yes\n")  # the learner's answer is untouched
+    assert "# q2. Pick b" in sheet and "#     b) Yes" in sheet and sheet.rstrip().endswith("q2:")
+    assert "work/ folder was not touched" not in r.stdout  # it was, a little: say so
+
+
+def test_check_adds_a_question_missing_from_the_sheet(learner):
+    """A learner who upgraded before upgrades added questions: check adds the line instead."""
+    start(learner, "python-functions")
+    add_quiz_question(learner / "modules/python-functions")
+    commit_all(learner, "Upgraded the course")
+    sheet = learner / "work/python-functions/quiz.yaml"
+
+    course(learner, "ci")  # CI grades what was pushed (against the upstream) and writes nothing
+    assert sheet.read_text() == "q1: yes\n"
+
+    r = course(learner, "check", "python-functions")
+    assert r.returncode == 1
+    assert "python-functions quiz gained q2" in r.stdout
+    assert "q2 (no answer yet)" in r.stdout
+    assert sheet.read_text().startswith("q1: yes\n") and sheet.read_text().rstrip().endswith("q2:")
+
+    sheet.write_text(sheet.read_text().rstrip() + " b\n")  # answer it: "q2: b"
+    r = course(learner, "check", "python-functions")
+    assert "gained" not in r.stdout  # added once, never again
+    assert "Quiz: 2/2" in r.stdout
+
+
+def test_a_full_answer_sheet_is_left_alone(learner):
+    from course import quiz
+
+    start(learner, "python-functions")
+    sheet = learner / "work/python-functions/quiz.yaml"
+    before = sheet.read_text()
+    assert quiz.add_missing_questions(learner / "modules/python-functions", sheet.parent) == []
+    assert sheet.read_text() == before
+    assert quiz.add_missing_questions(learner / "modules/python-functions", learner / "work/none") == []
 
 
 def test_upgrade_refuses_with_uncommitted_changes(learner):
@@ -288,3 +414,69 @@ def test_await_at_the_top_of_a_file_gets_the_same_help(tmp_path, monkeypatch):
 def test_other_syntax_errors_keep_the_generic_message(tmp_path, monkeypatch):
     failure = _load_learner_file(tmp_path, monkeypatch, "def f(:\n    pass\n")
     assert "syntax error on line 1" in failure.friendly and "missing colon" in failure.friendly
+
+
+def test_model_files_are_ignored_except_module_43s_adapter(tmp_path):
+    """The course's .gitignore (delivered to learners by `course upgrade`) keeps weights and
+    checkpoints out of their repos, but lets module 43 commit its small LoRA adapter."""
+    from course.cli import COURSE_OWNED
+
+    assert ".gitignore" in COURSE_OWNED
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git(repo, "init", "-q")
+    (repo / ".gitignore").write_text((ROOT / ".gitignore").read_text())
+
+    def ignored(path: str) -> bool:  # check-ignore exits 0 for an ignored path, 1 otherwise
+        return subprocess.run(["git", "check-ignore", "--no-index", "-q", path],
+                              cwd=repo).returncode == 0
+
+    for path in ("work/llm-finetune/adapter/adapter_model.safetensors",
+                 "work/llm-finetune/adapter/adapter_config.json",
+                 "work/llm-finetune/gpu_run.json", "work/llm-finetune/qlora.ipynb",
+                 "work/llm-training-basics/train.py", "work/llm-training-basics/config.json",
+                 "data/finetune-questions.jsonl"):
+        assert not ignored(path), path
+    for path in ("work/llm-training-basics/checkpoints/epoch-3.pt",
+                 "work/llm-finetune/out/checkpoint-50/adapter_model.safetensors",
+                 "work/llm-finetune/merged/model.safetensors",
+                 "work/llm-finetune/model.pt", "work/llm-open-models/smollm2-q4_K_M.gguf",
+                 "work/llm-open-models/pytorch_model.bin", "work/llm-open-models/.ollama/models/x",
+                 "work/llm-finetune/adapter/checkpoint-10/adapter_model.safetensors"):
+        assert ignored(path), path
+
+
+def test_a_missing_environment_variable_never_prints_the_environment(tmp_path, monkeypatch):
+    """A check (or the learner's code) that reads a missing variable with os.environ[...] raises a
+    KeyError inside os.environ. pytest's long traceback would print os.environ in full, every API
+    key with it, into `course check --verbose` and CI logs. The checker uses short tracebacks."""
+    from course import grading
+    from course.config import Roots
+
+    secret = "planted-secret-value-6f1c2b"
+    monkeypatch.setenv("LLM_API_KEY", secret)
+    tests_dir = tmp_path / "modules" / "demo" / "tests"
+    tests_dir.mkdir(parents=True)
+    (tests_dir / "test_task1_reads_env.py").write_text(
+        '"""Reads env"""\nimport os\n\ndef test_reads():\n    assert os.environ["DOES_NOT_EXIST_ANYWHERE"]\n'
+    )
+    (tmp_path / "work" / "demo").mkdir(parents=True)
+    tests, raw, error = grading.run_tests(Roots(course=tmp_path, work=tmp_path), "demo", tests_dir)
+    assert tests and not tests[0].passed, raw
+    assert "DOES_NOT_EXIST_ANYWHERE" in raw  # the failure is still explained
+    assert secret not in raw
+    assert all(secret not in (t.raw or "") for t in tests)
+
+
+def test_course_paths_say_how_to_run_the_checks_when_unset(monkeypatch):
+    from course import testing
+
+    secret = "planted-secret-value-9a7d33"
+    monkeypatch.setenv("LLM_API_KEY", secret)
+    monkeypatch.delenv("COURSE_WORK_ROOT", raising=False)
+    try:
+        testing.work_root()
+    except RuntimeError as e:
+        assert "uv run course check" in str(e) and secret not in str(e)
+    else:
+        raise AssertionError("work_root() should refuse when COURSE_WORK_ROOT is unset")

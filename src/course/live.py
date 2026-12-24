@@ -39,7 +39,9 @@ from course.fake_llm import FAKE_HEADER, PORT as FAKE_PORT, TEST_KEY
 
 VARIABLES = ("LLM_BASE_URL", "LLM_API_KEY", "LLM_MODEL")
 RECORD_NAME = "live_run.json"
-PREVIEW = 300
+PREVIEW = 600  # enough for a provider's whole error, like Gemini's quota message
+# How long the proxy waits for the real model. Above LLM_TIMEOUT=600, the most a CPU model needs.
+UPSTREAM_TIMEOUT = 900
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1", "0.0.0.0"}
 # Hop-by-hop headers belong to one connection, so a proxy doesn't forward them.
 HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailer",
@@ -294,7 +296,7 @@ class StreamReader:
 
 class _ProxyHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
-    timeout = 300
+    timeout = UPSTREAM_TIMEOUT
     server: "LiveProxy"
 
     def do_GET(self):
@@ -311,6 +313,8 @@ class _ProxyHandler(BaseHTTPRequestHandler):
 
     def _forward(self) -> None:
         proxy = self.server
+        with proxy.lock:
+            proxy.requests += 1  # counted on arrival: a request may never get an answer
         length = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(length) if length > 0 else None
         headers = {k: v for k, v in self.headers.items() if k.lower() not in HOP}
@@ -404,6 +408,7 @@ class LiveProxy(ThreadingHTTPServer):
     """Forwards everything to `base_url`'s host and notes what comes back in `calls`."""
 
     daemon_threads = True
+    request_queue_size = 64  # the default, 5, resets a burst of new connections (a benchmark's)
 
     def __init__(self, base_url: str, secrets: list[str] | None = None):
         super().__init__(("127.0.0.1", 0), _ProxyHandler)
@@ -413,6 +418,7 @@ class LiveProxy(ThreadingHTTPServer):
         self.base_path = url.path
         self.secrets = [s for s in (secrets or []) if s]
         self.calls: list[dict] = []
+        self.requests = 0  # every request the program sent, answered or not
         self.fake = False
         self.lock = threading.Lock()
 
@@ -432,8 +438,8 @@ class LiveProxy(ThreadingHTTPServer):
     def connect(self) -> http.client.HTTPConnection:
         if self.scheme == "https":
             return http.client.HTTPSConnection(self.hostname, self.port,
-                                               context=ssl.create_default_context(), timeout=300)
-        return http.client.HTTPConnection(self.hostname, self.port, timeout=300)
+                                               context=ssl.create_default_context(), timeout=UPSTREAM_TIMEOUT)
+        return http.client.HTTPConnection(self.hostname, self.port, timeout=UPSTREAM_TIMEOUT)
 
     def add(self, call: dict) -> None:
         with self.lock:
@@ -523,6 +529,14 @@ def run(work_root: Path, slug: str, live_command: str | None,
               "and I didn't save it. Point LLM_BASE_URL in .env at your provider (or at Ollama), "
               "then run this again.", file=sys.stderr)
         return 1
+    if not calls and proxy.requests:
+        print(f"Your program sent {proxy.requests} request(s) to the model, but it stopped before "
+              "any answer came back, so there's nothing to save. Most often the request timed "
+              "out: a local model (Ollama) loads into memory on its first request, which can take "
+              "minutes on a CPU. Run this again: by then it has usually finished loading, and it "
+              "stays loaded for a few minutes. Otherwise, read the error your program printed "
+              "above.", file=sys.stderr)
+        return 1
     if not calls:
         print("Your program didn't call the model, so there's nothing to save. Check that it "
               "reads LLM_BASE_URL from the environment (os.environ[\"LLM_BASE_URL\"]) instead of "
@@ -535,16 +549,21 @@ def run(work_root: Path, slug: str, live_command: str | None,
     if not succeeded and _had_success(out / RECORD_NAME):
         print(summary_line(record))
         print(f"No call succeeded this time (status {', '.join(map(str, statuses))}), so I kept "
-              f"your earlier {rel}, which did. " + _status_hint(statuses), file=sys.stderr)
+              f"your earlier {rel}, which did. " + _status_hint(statuses, calls), file=sys.stderr)
         return 1
     (out / RECORD_NAME).write_text(json.dumps(record, indent=2) + "\n")
     print(summary_line(record))
     if not succeeded:
         print(f"Saved {rel}, but no call succeeded (status {', '.join(map(str, statuses))}). "
-              + _status_hint(statuses), file=sys.stderr)
+              + _status_hint(statuses, calls), file=sys.stderr)
         return 1
     if statuses:
-        print(f"Some calls failed (status {', '.join(map(str, statuses))}). " + _status_hint(statuses))
+        print(f"Some calls failed (status {', '.join(map(str, statuses))}). " + _status_hint(statuses, calls))
+    if code != 0 and 429 in statuses:
+        print(f"Saved {rel}, but your program stopped on a rate limit (429), so the run isn't "
+              "finished: don't commit this record. " + _status_hint(statuses, calls),
+              file=sys.stderr)
+        return 1
     if code != 0:
         print(f"Saved {rel}, but your program exited with an error (code {code}). Real models "
               "misbehave sometimes: if the error came from the model's reply rather than your "
@@ -564,7 +583,9 @@ def _had_success(path: Path) -> bool:
     return any(isinstance(c, dict) and c.get("status") == 200 for c in calls)
 
 
-def _status_hint(statuses: list[int]) -> str:
+def _status_hint(statuses: list[int], calls=()) -> str:
+    """One line on what the failed statuses mean. `calls` are the record's, whose reply_preview
+    holds the provider's own error (it says whether a 429 was a per-minute or a daily limit)."""
     if 502 in statuses:
         return ("502 means course live couldn't reach your provider: check LLM_BASE_URL in .env. "
                 "For Ollama, it must be running (ollama serve) on the machine your code runs on.")
@@ -580,6 +601,13 @@ def _status_hint(statuses: list[int]) -> str:
     if 404 in statuses:
         return "404 usually means a wrong LLM_BASE_URL or LLM_MODEL: check both against the lesson."
     if 429 in statuses:
-        return "429 means a rate limit: free tiers allow only a few calls a minute. Wait, then retry."
+        said = " ".join(str(c.get("reply_preview") or "") for c in calls).lower()
+        if "per day" in said or "perday" in said or "daily" in said:
+            return ("429 here is a DAILY limit (the provider's message in reply_preview says so): "
+                    "waiting a minute won't help. Run this again tomorrow, after the limit resets. "
+                    "Embeddings already made are cached, so the next run makes fewer requests.")
+        return ("429 means a rate limit: free tiers allow only a few calls a minute (Gemini's "
+                "counts each embedded text as one). Wait a minute, then retry. If the provider's "
+                "message in reply_preview says \"per day\", wait until tomorrow instead.")
     return "Read the error your program printed above."
 

@@ -41,19 +41,32 @@ def fail(message: str, see: str | None = None) -> None:
     raise FriendlyFailure(message, see)
 
 
+def _course_path(name: str) -> Path:
+    """A path the checker sets for the checks. Read with .get(), never os.environ[name]: a
+    KeyError raised inside os.environ makes pytest's long traceback print the whole
+    environment, API keys and all."""
+    value = os.environ.get(name)
+    if not value:
+        raise RuntimeError(
+            f"{name} isn't set: module checks run through the checker. "
+            "Run them with:  uv run course check <module>"
+        )
+    return Path(value)
+
+
 def work_root() -> Path:
     """The learner's repository root."""
-    return Path(os.environ["COURSE_WORK_ROOT"])
+    return _course_path("COURSE_WORK_ROOT")
 
 
 def work_dir() -> Path:
     """The learner's folder for the module under test: work/<slug>/."""
-    return Path(os.environ["COURSE_WORK_DIR"])
+    return _course_path("COURSE_WORK_DIR")
 
 
 def module_dir() -> Path:
     """The course folder for the module under test: modules/<slug>/."""
-    return Path(os.environ["COURSE_MODULE_DIR"])
+    return _course_path("COURSE_MODULE_DIR")
 
 
 def slug() -> str:
@@ -330,7 +343,11 @@ def expect_no_keys_committed(see: str | None = None, root: Path | None = None,
 
 
 def fake_model_names() -> set[str]:
-    """Model names the course's fake answers as: every module script's, plus course-model."""
+    """Model names the course's fake answers as: every module script's, plus course-model.
+
+    A live run answered by one of these counts as fake, so a script's "models" never name a
+    real model (module 40's real Ollama tags such as smollm2:360m go only in "ollama_models",
+    which this leaves out)."""
     import json
 
     from course.fake_llm import DEFAULT_MODEL
@@ -417,6 +434,371 @@ def expect_live_run(slug: str | None = None, *, min_calls: int = 1, see: str | N
         fail(f"The committed {rel} has {len(ok)} successful call(s) to the model, and this task "
              f"needs at least {min_calls}.{why} Run `{run_it}` again and commit the new file.",
              see=see)
+    return record
+
+
+# ---------------------------------------------------------------------------------------------
+# Module 43: the QLoRA run on a free GPU notebook (Colab or Kaggle), graded from what's committed
+
+# What the notebook's last cell writes to work/<slug>/gpu_run.json (docs/AUTHORING.md has the
+# full schema): each key and the JSON types it may have.
+GPU_RUN_KEYS = {
+    "gpu": str, "model": str, "revision": str, "parameters": int, "versions": dict,
+    "steps": int, "train_seconds": (int, float), "peak_gpu_gb": (int, float), "loss_log": list,
+    "held_out_ids": list, "base": dict, "tuned": dict,
+}
+# torch.cuda.get_device_name() on Colab and Kaggle: "Tesla T4", "Tesla P100-PCIE-16GB",
+# "NVIDIA L4", "NVIDIA A100-SXM4-40GB"; on a desktop "NVIDIA GeForce RTX 4090".
+CUDA_GPU = re.compile(r"^(Tesla|NVIDIA|GeForce|Quadro|TITAN)\b", re.IGNORECASE)
+NOT_A_GPU = re.compile(r"\b(cpu|mps|apple|metal|tpu|none)\b", re.IGNORECASE)
+_NUMBER = re.compile(r"-?\d+(?:\.\d+)?(?:[eE]-?\d+)?")
+
+
+def _notebook_text(notebook: dict) -> tuple[int, str]:
+    """(how many code cells have outputs, all the outputs' text) of a parsed .ipynb."""
+    def text(value) -> str:
+        return "".join(value) if isinstance(value, list) else str(value or "")
+
+    ran, out = 0, []
+    for cell in notebook.get("cells") or []:
+        if not isinstance(cell, dict) or cell.get("cell_type") != "code" or not cell.get("outputs"):
+            continue
+        ran += 1
+        for o in cell["outputs"]:
+            if not isinstance(o, dict):
+                continue
+            out.append(text(o.get("text")))
+            out.append(text((o.get("data") or {}).get("text/plain")))
+            out.append(f"{o.get('ename', '')} {o.get('evalue', '')}")
+    return ran, "\n".join(out)
+
+
+def _printed(value: float, numbers: list[float], percent: bool = False) -> bool:
+    """Whether `value` was printed, allowing rounding: within 1 % or 0.01 (or as a percentage)."""
+    wanted = [value, value * 100] if percent else [value]
+    return any(abs(n - v) <= max(0.01, abs(v) * 0.01) for v in wanted for n in numbers)
+
+
+def _mean(xs: list[float]) -> float:
+    return sum(xs) / len(xs)
+
+
+def expect_gpu_run(slug: str | None = None, *, models: list[str] | None = None,
+                   min_params: float = 1e9, max_params: float = 3e9, min_losses: int = 10,
+                   min_drop: float = 0.1, margin: float = 0.1,
+                   notebook: str = "qlora.ipynb", record_file: str = "gpu_run.json",
+                   see: str | dict[str, str] | None = None) -> dict:
+    """The learner's GPU fine-tuning run (module 43), checked from what they committed:
+    work/<slug>/qlora.ipynb, run in Colab or Kaggle and saved with its outputs, and
+    work/<slug>/gpu_run.json, the record its last cell writes. Fails kindly otherwise; returns
+    the record, so a module can check more.
+
+    It fails when: either file isn't committed; the notebook has no outputs (never run); the
+    record isn't one the notebook wrote; its GPU isn't a CUDA GPU's name (or says CPU); the model
+    isn't between `min_params` and `max_params` parameters, or isn't one of `models` when given;
+    the loss log has fewer than `min_losses` entries, or its last quarter's mean (at least three
+    entries) isn't `min_drop` below its first quarter's; the held-out ids it scored aren't the
+    dataset's held-out split; tuned doesn't beat base lesson accuracy by `margin`; or the GPU's
+    name and the record's numbers (steps, seconds, last loss, both accuracies) don't appear in
+    the notebook's outputs, so a record written by hand fails.
+
+    `see` is one lesson anchor for every failure, or a dict naming one per check: "files",
+    "run", "record", "gpu", "model", "loss", "held_out", "scores", "numbers".
+    """
+    import json
+
+    def anchor(check: str) -> str | None:
+        return see.get(check) if isinstance(see, dict) else see
+
+    slug = slug or work_dir().name
+    nb_rel, rec_rel = f"work/{slug}/{notebook}", f"work/{slug}/{record_file}"
+    missing = [rel for rel in (nb_rel, rec_rel) if not git_ok("cat-file", "-e", f"HEAD:{rel}")]
+    if missing:
+        on_disk = [rel for rel in missing if (work_root() / rel).is_file()]
+        if on_disk:
+            fail(f"{' and '.join(on_disk)} isn't committed yet, and the check reads what you "
+                 f"committed (GitHub never sees your disk). Run: git add {' '.join(on_disk)} && "
+                 "git commit -m \"GPU fine-tuning run\"", see=anchor("files"))
+        fail(f"There's no {' and no '.join(missing)} yet. Open {notebook} in Colab or Kaggle with "
+             "a GPU, run every cell, then download the notebook (with its outputs) and the "
+             f"{record_file} its last cell writes into work/{slug}/, and commit both.",
+             see=anchor("files"))
+
+    try:
+        nb = json.loads(git("show", f"HEAD:{nb_rel}"))
+    except ValueError:
+        nb = None
+    ran, printed = _notebook_text(nb) if isinstance(nb, dict) else (0, "")
+    if not isinstance(nb, dict) or "cells" not in nb:
+        fail(f"The committed {nb_rel} isn't a notebook file. In Colab use File > Download > "
+             "Download .ipynb (in Kaggle, File > Download notebook), and commit that file.",
+             see=anchor("run"))
+    if not ran:
+        fail(f"The committed {nb_rel} has no outputs, so it was never run (or it was saved "
+             "without them). Run every cell on the GPU, then download it again: Colab and Kaggle "
+             "keep the outputs in the file they download. In Colab, check Edit > Notebook "
+             "settings doesn't have \"Omit code cell output when saving\" ticked.",
+             see=anchor("run"))
+
+    try:
+        record = json.loads(git("show", f"HEAD:{rec_rel}"))
+    except ValueError:
+        record = None
+    bad = ([k for k, kind in GPU_RUN_KEYS.items()
+            if k not in record or not isinstance(record[k], kind) or isinstance(record[k], bool)]
+           if isinstance(record, dict) else list(GPU_RUN_KEYS))
+    scores_ok = isinstance(record, dict) and all(
+        isinstance(record.get(side), dict) and all(
+            isinstance(record[side].get(k), (int, float)) and 0 <= record[side][k] <= 1
+            for k in ("valid_json", "lesson_accuracy")) for side in ("base", "tuned"))
+    losses_ok = isinstance(record, dict) and isinstance(record.get("loss_log"), list) and all(
+        isinstance(x, (int, float)) and not isinstance(x, bool) for x in record["loss_log"])
+    if bad or not scores_ok or not losses_ok:
+        what = f" (missing or wrong: {', '.join(bad)})" if bad else ""
+        fail(f"The committed {rec_rel} isn't the record the notebook's last cell writes{what}. "
+             "Don't edit it by hand: run the notebook again and download the file it writes.",
+             see=anchor("record"))
+
+    gpu = record["gpu"].strip()
+    if NOT_A_GPU.search(gpu) or not CUDA_GPU.search(gpu):
+        fail(f"{rec_rel} says the run was on {gpu!r}, which isn't an NVIDIA GPU. QLoRA's 4-bit "
+             "layers need CUDA: in Colab choose Runtime > Change runtime type > T4 GPU (in "
+             "Kaggle, Settings > Accelerator > GPU T4), then run every cell again.",
+             see=anchor("gpu"))
+
+    if models is not None and record["model"] not in models:
+        fail(f"{rec_rel} fine-tuned {record['model']}, and this task uses "
+             f"{' or '.join(models)}. Set the model in the notebook's settings cell and run it "
+             "again.", see=anchor("model"))
+    if not min_params <= record["parameters"] <= max_params:
+        fail(f"{rec_rel} fine-tuned a model with {record['parameters'] / 1e9:.2f} billion "
+             f"parameters, and this task needs one between {min_params / 1e9:g} and "
+             f"{max_params / 1e9:g} billion, the size a free GPU fine-tunes in minutes with "
+             "QLoRA.", see=anchor("model"))
+
+    losses = record["loss_log"]
+    if len(losses) < min_losses:
+        fail(f"{rec_rel} logged {len(losses)} loss value(s), too few to see training work: it "
+             f"needs at least {min_losses}. Train for more steps, or log the loss more often "
+             "(logging_steps in the trainer's settings), and run it again.", see=anchor("loss"))
+    window = max(3, len(losses) // 4)
+    first, last = _mean(losses[:window]), _mean(losses[-window:])
+    if not last < first * (1 - min_drop):
+        fail(f"The training loss in {rec_rel} didn't fall: the last {window} values average "
+             f"{last:.3f}, against {first:.3f} for the first {window}, and it should drop by at "
+             f"least {min_drop:.0%}. Check the learning rate and that the LoRA layers are "
+             "trainable, then run it again.", see=anchor("loss"))
+
+    from course.embeddings import load_finetune_questions
+
+    want = {r["id"] for r in load_finetune_questions("held_out")}
+    got = set(map(str, record["held_out_ids"]))
+    if got != want or len(record["held_out_ids"]) != len(got):
+        extra, short = sorted(got - want), sorted(want - got)
+        detail = "; ".join(p for p in (
+            f"{len(extra)} aren't held-out questions (e.g. {', '.join(extra[:3])})" if extra else "",
+            f"{len(short)} held-out questions are missing (e.g. {', '.join(short[:3])})" if short else "",
+            "some ids appear twice" if len(record["held_out_ids"]) != len(got) else "") if p)
+        fail(f"{rec_rel} wasn't scored on the dataset's held-out questions: {detail}. Score "
+             "base and tuned on every row of data/finetune-questions.jsonl whose split is "
+             "\"held_out\", and never train on them.", see=anchor("held_out"))
+
+    base, tuned = record["base"]["lesson_accuracy"], record["tuned"]["lesson_accuracy"]
+    if tuned < base + margin:
+        fail(f"In {rec_rel}, the tuned model names the right lesson {tuned:.0%} of the time, "
+             f"against {base:.0%} for the base model: it needs to beat the base by at least "
+             f"{margin * 100:.0f} points. Check the prompt you score with is the one you trained "
+             "on, then train for more steps.", see=anchor("scores"))
+
+    numbers = [float(n) for n in _NUMBER.findall(printed)]
+    unseen = [name for name, value, percent in (
+        ("steps", record["steps"], False), ("train_seconds", record["train_seconds"], False),
+        ("the last loss", losses[-1], False), ("base lesson_accuracy", base, True),
+        ("tuned lesson_accuracy", tuned, True)) if not _printed(value, numbers, percent)]
+    if gpu not in printed:
+        unseen.insert(0, f"the GPU's name ({gpu})")
+    if unseen:
+        fail(f"{rec_rel} doesn't match the committed notebook's outputs: they never print "
+             f"{', '.join(unseen)}. The record has to come from the same run as the notebook: "
+             "run every cell, then download both files again and commit them together.",
+             see=anchor("numbers"))
+    return record
+
+
+# ---------------------------------------------------------------------------------------------
+# Module 50: the real deployment, graded from the record the learner's smoke test commits
+
+DEPLOY_HOSTS = ("onrender.com",)
+# What smoke.py writes to work/<slug>/deploy_run.json (docs/AUTHORING.md has the full schema):
+# each key and the JSON types it may have.
+DEPLOY_RUN_KEYS = {
+    "url": str, "when": str, "cold_start_seconds": (int, float), "version": str,
+    "health": dict, "unauthenticated": dict, "ask": dict, "requests": list,
+}
+DEPLOY_REQUEST_KEYS = {"method": str, "path": str, "status": int, "seconds": (int, float),
+                       "auth": bool, "headers": dict}
+_COMMIT = re.compile(r"^[0-9a-f]{7,40}$")
+
+
+def corpus_chunk_ids(lessons: list[dict] | None = None, size: int = 800) -> set[str]:
+    """Every chunk id of the corpus ("git-undo#8", ...), rebuilt with module 31's chunker (the
+    shared assistant's chunk_lesson): paragraphs packed into chunks of at most `size`
+    characters, a longer paragraph alone. 256 ids for data/course-lessons.jsonl."""
+    from course.embeddings import load_corpus
+
+    ids = set()
+    for lesson in load_corpus() if lessons is None else lessons:
+        n, current = 0, ""
+        for paragraph in lesson["text"].split("\n\n"):
+            if current and len(current) + 2 + len(paragraph) > size:
+                n, current = n + 1, paragraph
+            else:
+                current = f"{current}\n\n{paragraph}" if current else paragraph
+        ids.update(f"{lesson['slug']}#{i}" for i in range(n + 1 if current else n))
+    return ids
+
+
+def _requests_like(record: dict, method: str, path: str, status: int, auth: bool | None = None):
+    return [r for r in record["requests"] if r["method"].upper() == method
+            and r["path"].split("?")[0].rstrip("/") == path and r["status"] == status
+            and (auth is None or r["auth"] is auth)]
+
+
+def expect_deploy_run(slug: str | None = None, *, hosts: tuple[str, ...] | list[str] = DEPLOY_HOSTS,
+                      require_header: str | None = None, record_file: str = "deploy_run.json",
+                      see: str | dict[str, str] | None = None) -> dict:
+    """The learner's real deployment (module 50), checked from work/<slug>/deploy_run.json,
+    which their own smoke test (smoke.py <url>) writes after it calls the deployed service.
+    Fails kindly otherwise; returns the record, so a module can check more.
+
+    It fails when: the record isn't committed, or isn't valid JSON with the keys and types
+    smoke.py writes; the URL isn't https:// on one of `hosts` (onrender.com by default); no
+    GET /health got a 200 with {"status": "ok"}; no unauthenticated POST /ask was refused
+    with 401; no authenticated POST /ask got a 200 whose citations are all real chunk ids of
+    the corpus (rebuilt here, not trusted from the record); the version /health reported isn't
+    a commit in the learner's history, at or before HEAD; the record is older than that
+    commit, or later than the commit that saved it (plus an hour); cold_start_seconds is
+    shorter than its /health requests took; or, when `require_header` is given (e.g.
+    "rndr-id"), no response carried it.
+    Render's headers aren't confirmed on free services yet, so that check is off by default.
+
+    `see` is one lesson anchor for every failure, or a dict naming one per check: "files",
+    "record", "url", "health", "auth", "ask", "version", "time", "header".
+    """
+    import json
+    from datetime import datetime, timedelta
+    from urllib.parse import urlsplit
+
+    def anchor(check: str) -> str | None:
+        return see.get(check) if isinstance(see, dict) else see
+
+    slug = slug or work_dir().name
+    rel = f"work/{slug}/{record_file}"
+    run_it = f"uv run python work/{slug}/smoke.py https://<your service>.onrender.com"
+    if not git_ok("cat-file", "-e", f"HEAD:{rel}"):
+        if (work_root() / rel).is_file():
+            fail(f"{rel} isn't committed yet, and the check reads what you committed (GitHub "
+                 f"never sees your disk). Run: git add {rel} && git commit -m \"Deploy run\"",
+                 see=anchor("files"))
+        fail(f"There's no {rel} yet. Deploy your service, then run your smoke test against it "
+             f"(`{run_it}`) and commit the {record_file} it writes.", see=anchor("files"))
+
+    try:
+        record = json.loads(git("show", f"HEAD:{rel}"))
+    except ValueError:
+        record = None
+    bad = ([k for k, kind in DEPLOY_RUN_KEYS.items()
+            if k not in record or not isinstance(record[k], kind) or isinstance(record[k], bool)]
+           if isinstance(record, dict) else list(DEPLOY_RUN_KEYS))
+    if not bad and not all(isinstance(r, dict) and all(
+            isinstance(r.get(k), kind) and (k == "auth" or not isinstance(r.get(k), bool))
+            for k, kind in DEPLOY_REQUEST_KEYS.items()) for r in record["requests"]):
+        bad = ["requests (each needs method, path, status, seconds, auth and headers)"]
+    if bad:
+        what = f" (missing or wrong: {', '.join(bad)})" if isinstance(record, dict) else ""
+        fail(f"The committed {rel} isn't a record your smoke test wrote{what}. Don't edit it by "
+             f"hand: run `{run_it}` again and commit the file it writes.", see=anchor("record"))
+
+    url = urlsplit(record["url"])
+    host = (url.hostname or "").lower()
+    if url.scheme != "https" or not any(host == h or host.endswith("." + h) for h in hosts):
+        fail(f"{rel} tested {record['url']!r}, and this task needs your deployed service's "
+             f"https:// address on {' or '.join(hosts)}, like https://<name>.{hosts[0]}. Run "
+             "your smoke test against the URL Render shows for your service.", see=anchor("url"))
+
+    if not _requests_like(record, "GET", "/health", 200) or record["health"].get("status") != "ok":
+        fail(f"{rel} has no GET /health that answered 200 with {{\"status\": \"ok\"}}. A free "
+             "service sleeps when idle and takes about a minute to wake: your smoke test should "
+             "wait up to about 3 minutes for /health, then run again.", see=anchor("health"))
+    # The cold start is at least the time the /health requests took, up to the first 200.
+    waited = 0.0
+    for r in record["requests"]:
+        if r["method"].upper() == "GET" and r["path"].rstrip("/") == "/health":
+            waited += r["seconds"]
+            if r["status"] == 200:
+                break
+    if record["cold_start_seconds"] < waited - 0.5:
+        fail(f"In {rel}, cold_start_seconds ({record['cold_start_seconds']}) is shorter than the "
+             f"/health requests before the first 200 took ({waited:.1f} s). Don't edit the record "
+             "by hand: run your smoke test again.", see=anchor("record"))
+
+    if (not _requests_like(record, "POST", "/ask", 401, auth=False)
+            or record["unauthenticated"].get("status") != 401):
+        fail(f"{rel} has no POST /ask without a key that was refused with 401. Your service must "
+             "refuse a request with no API key (and your smoke test must try one), or anyone "
+             "who finds the URL can spend your model quota.", see=anchor("auth"))
+
+    citations = record["ask"].get("citations")
+    real = corpus_chunk_ids()
+    made_up = ([c for c in citations if c not in real] if isinstance(citations, list) else [])
+    if (not _requests_like(record, "POST", "/ask", 200, auth=True) or record["ask"].get("status") != 200
+            or not isinstance(citations, list)
+            or not citations or not all(isinstance(c, str) for c in citations) or made_up):
+        why = (f" These aren't chunks of the lessons: {', '.join(map(str, made_up[:5]))}."
+               if made_up else "")
+        fail(f"{rel} has no POST /ask with your API key that answered 200 with citations from the "
+             f"lessons (ids like git-undo#8).{why} Check the service's logs on Render, and that "
+             "the smoke test asks a question the lessons answer.", see=anchor("ask"))
+
+    version = record["health"].get("version")
+    if version != record["version"]:
+        fail(f"In {rel}, \"version\" ({record['version']!r}) isn't the version /health reported "
+             f"({version!r}). Don't edit the record by hand: run your smoke test again.",
+             see=anchor("version"))
+    if (not isinstance(version, str) or not _COMMIT.match(version)
+            or not git_ok("cat-file", "-e", f"{version}^{{commit}}")
+            or not git_ok("merge-base", "--is-ancestor", version, "HEAD")):
+        why = (" It says 'dev': set APP_VERSION from RENDER_GIT_COMMIT, the commit Render "
+               "deployed." if version == "dev" else "")
+        fail(f"The service reported version {version!r}, which isn't a commit in your history "
+             f"(at or before the one you're checking).{why} /health must report the commit "
+             "Render deployed: push, let Render deploy it, then run your smoke test again.",
+             see=anchor("version"))
+
+    try:
+        when = datetime.fromisoformat(record["when"])
+        committed = datetime.fromisoformat(git("show", "-s", "--format=%cI", version).strip())
+    except ValueError:
+        when = committed = None
+    if when is None or when.tzinfo is None:
+        fail(f"{rel} has \"when\" {record['when']!r}, which isn't a time with its timezone (like "
+             "2026-12-21T10:04:12Z). Run your smoke test again.", see=anchor("time"))
+    if when < committed:
+        fail(f"{rel} says the smoke test ran at {record['when']}, before commit {version[:7]} it "
+             f"tested was made ({committed.isoformat()}). Run the smoke test against the deployed "
+             "service now, and commit the record it writes.", see=anchor("time"))
+    saved = datetime.fromisoformat(git("log", "-1", "--format=%cI", "--", rel).strip())
+    if when > saved + timedelta(hours=1):  # an hour's slack for a computer's clock
+        fail(f"{rel} says the smoke test ran at {record['when']}, after the record was committed "
+             f"({saved.isoformat()}). Don't edit the record by hand: run your smoke test again "
+             "and commit the file it writes.", see=anchor("time"))
+
+    if require_header:
+        name = require_header.lower()
+        if not any(name in {k.lower() for k in r["headers"]} for r in record["requests"]):
+            fail(f"No response in {rel} carries the {require_header} header that Render adds, so "
+                 f"it doesn't look like it came from Render. Run your smoke test against your "
+                 "service's onrender.com address.", see=anchor("header"))
     return record
 
 

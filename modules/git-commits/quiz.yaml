@@ -10,14 +10,14 @@ questions:
     d: Nowhere until you save the file again
   see: lesson.md#three-places-your-changes-live
   salt: 8f6796b5
-  answers: b
+  answers:
   - e643f93208fd4d99883f59d7feaebf34d5af66aa054c642962a073bc9f17fe22
 - id: q2
   type: token
   prompt: Which git command shows which files are changed, staged or untracked? (type the full command)
   see: lesson.md#seeing-whats-going-on-status-and-diff
   salt: f27a86f3
-  answers: git status
+  answers:
   - 77facedabee6e81fefac4b36a7b3cfb0df4086cd01544f0f070318c6742d26ec
   - 771b9198c2ecf9c5b83931d20be58793042d56a3097fcb75f322d8f9fede078e
   - 64af3ac5a4137c7694dc20980a21f1ac50581eed3a53c5bdfc4f3d4315156de0
@@ -34,7 +34,7 @@ questions:
     d: Every file on your computer
   see: lesson.md#making-a-commit
   salt: e9254dce
-  answers: a
+  answers:
   - 6897181305445e6832a19cbf91511e1020039937ccc0da88b905348b0c9615b1
 - id: q4
   type: choice
@@ -46,27 +46,27 @@ questions:
     d: asdfgh
   see: lesson.md#good-commit-messages
   salt: b200c5c0
-  answers: b
+  answers:
   - 00058ef2b68ff07a5a20e89f937529b2fd9c598f263e2a34a984c2af6790a6b0
 - id: q5
   type: choice
   prompt: You committed notes.tmp last week, and today you add `*.tmp` to .gitignore. What happens to
     notes.tmp?
-    options:
+  options:
     a: Git deletes it
     b: Git stops tracking it automatically
     c: Git keeps tracking it until you run `git rm --cached notes.tmp`
     d: The commit from last week disappears
   see: lesson.md#ignoring-files-gitignore
   salt: 6824e73b
-  answers: b
+  answers:
   - 13ac98e8ff90f19cea7e9173049a61fd0da0916d92d639c3dc77faa78ff6c636
 - id: q6
   type: token
   prompt: Which git command shows the history, one line per commit? (type the full command, with the option)
   see: lesson.md#reading-history-git-log
   salt: beee4041
-  answers: git status
+  answers:
   - b3b54c279a75490980645523db208067ac8c244b431a59222dc01891b8495c95
 - id: q7
   type: choice
@@ -78,5 +78,5 @@ questions:
     d: Run `git revert` on the commit, then push
   see: lesson.md#a-secret-caught-before-the-push
   salt: 00117401
-  answers: d
+  answers:
   - 27c83d4bc0ebe96aa79f76b00f7d143b3719bb2917bdfbe99f97ff48b959f8c2

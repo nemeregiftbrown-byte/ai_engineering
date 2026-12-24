@@ -10,6 +10,11 @@ they're ready.
 A branch is a **name that points at one commit**. That's all. It's a movable
 label, not a copy of your files, so making one is instant and free.
 
+![A giant ancient tree whose glowing trunk is one line of history; small explorers with lanterns walk out along amber, teal and coral boughs that split off it, and a blank brass signpost stands along each bough, the way each branch is its own line of work with a name marking where it is.](images/a-branch-is-a-path.webp)
+
+Each bough is a line of commits. The branch is the brass signpost: a name
+that marks where that line has got to, and moves on as the line grows.
+
 Your repo already has one branch: `main`. Here's a history with three commits,
 `A`, `B` and `C`, oldest first. The label `main` points at the newest:
 
@@ -197,6 +202,8 @@ A ── B ── C ── E ─── M   ← main
 - The **first parent** of `M` is the commit `main` was on (`E`).
 - The **second parent** is the branch you merged (`D`).
 
+![An amber path and a teal path wind through a dusk valley and meet beside a lantern-lit stone pavilion, where two explorers greet each other; from there one wide path runs on towards you with amber and teal side by side, the way a merge commit joins two lines of work and keeps both as its parents.](images/two-paths-meet.webp)
+
 Git writes a message for it, `Merge branch 'add-about'`, and normally opens a
 text editor so you can change it. Add `--no-edit` to accept that message
 without an editor:
@@ -267,8 +274,8 @@ How to read it, newest at the top:
   you're on `main`, and `add-about` is your branch.
 - Below the merge is your history from earlier modules, one straight line.
 
-Two kinds of label are there that you didn't make. Leave them alone; you don't
-need them in this module:
+You'll also see two kinds of label you didn't make. Leave them alone; you
+don't need them in this module:
 
 - **`origin/main` and `origin/HEAD`** mark where `main` was the last time you
   pushed: they are GitHub's copy of `main`. (`origin` is Git's name for your
@@ -300,8 +307,8 @@ appears as a label):
 git log --oneline --graph --branches
 ```
 
-The tasks use `--all`, the one that shows everything. `--branches` works for
-them too.
+The tasks use `--all`, the one that shows everything, but `--branches` works
+for them too.
 
 If you see no names in brackets at all, add `--decorate` to the end of the
 command. Press `q` if the output fills the screen: with your earlier modules'
@@ -642,3 +649,19 @@ run `git push`.
 
 Your branches only ever lived on your computer, and you deleted them after
 merging, so there's nothing else to push. `main` holds all their work.
+
+## What you built
+
+![The same great tree later on: amber, teal and coral boughs each loop out from the glowing trunk, carry one small lit cottage, and weave back in so their light runs on inside the trunk, with no signposts left and one explorer looking down from the top, the way your three pages went out on branches and came back into main.](images/what-you-built.webp)
+
+Three pages, like the three cottages on the tree, each made on its own branch
+and merged into `main` with a merge commit. The branch names are gone, like the
+signposts, but `git log --graph` still shows where each one went out and came
+back, because every merge commit remembers both of its parents.
+
+**Something to think about:** if you had let Git fast-forward the first merge,
+`about.md` would still be on `main`, but nothing in the history would say it
+was ever a branch. A teammate is reading the history six months from now,
+looking for when the about page came in and what came in with it. What would
+they lose without the merge commit, and is there any time you'd rather they
+did?

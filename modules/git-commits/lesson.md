@@ -146,7 +146,7 @@ first 7 characters.
 A commit message is a note to your future self and your teammates. Good ones:
 
 - Start with a short summary of **what** changed, under about 50 characters.
-- Use a consistent style. Many teams start with the area they changed, like           
+- Use a consistent style. Many teams start with the area they changed, like
   `journal: add day 2` or `docs: fix typo in README`.
 - Make one commit per idea. "Add login page and fix footer and rename variables"
   should be three commits.
@@ -267,7 +267,7 @@ awkward to remove: see the last row of the table in
 
 `.gitignore` only affects files Git isn't already tracking. If you've already
 committed a file, stop tracking it (without deleting it from disk) with:
-   
+
 ```bash
 git rm --cached path/to/file
 ```

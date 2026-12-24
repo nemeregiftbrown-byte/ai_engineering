@@ -1,5 +1,69 @@
 # Changelog
 
+## [0.18.0](https://github.com/chukssomzzy/learn-ai-engineering/compare/v0.17.2...v0.18.0) (2026-12-23)
+
+
+### Features
+
+* course upgrade refreshes starter files a learner never edited ([#104](https://github.com/chukssomzzy/learn-ai-engineering/issues/104)) ([a484915](https://github.com/chukssomzzy/learn-ai-engineering/commit/a484915b4f2090a043c2bb03eb7bcfaae54b89ae))
+* **llm-api:** module 48, Serving with FastAPI: health, ask, streaming, API keys and rate limits ([#96](https://github.com/chukssomzzy/learn-ai-engineering/issues/96)) ([3064a91](https://github.com/chukssomzzy/learn-ai-engineering/commit/3064a91c4413356ec550a8d2b4a4f08061f011a3))
+* **llm-deployment:** module 50, Deployment: ship the course assistant to Render and Neon ([#97](https://github.com/chukssomzzy/learn-ai-engineering/issues/97)) ([10438bd](https://github.com/chukssomzzy/learn-ai-engineering/commit/10438bde5058605533e49f5792316fddf32a62ad))
+* **llm-model-serving:** module 49, Serving open models fast: llama.cpp on the CPU, batching, and vLLM on a free GPU ([#102](https://github.com/chukssomzzy/learn-ai-engineering/issues/102)) ([d264239](https://github.com/chukssomzzy/learn-ai-engineering/commit/d264239363b5df32e9984b5de7689346994ef868))
+* **llm-observability:** module 45, Observability and tracing: logs, GenAI spans, Phoenix, cost and the slow step ([#93](https://github.com/chukssomzzy/learn-ai-engineering/issues/93)) ([060e89b](https://github.com/chukssomzzy/learn-ai-engineering/commit/060e89b6fe6457f54591c2371c649d2efddbc5d9))
+* **llm-reliability:** module 46, Reliability, latency and cost: retries, caches, fallback and streaming ([#94](https://github.com/chukssomzzy/learn-ai-engineering/issues/94)) ([7d6e852](https://github.com/chukssomzzy/learn-ai-engineering/commit/7d6e8521653b234fb384ccef67a6e08506f5d2ea))
+* **llm-safety:** module 47, Safety, security and guardrails: measure attacks, add layers, measure again ([#95](https://github.com/chukssomzzy/learn-ai-engineering/issues/95)) ([1ff29ee](https://github.com/chukssomzzy/learn-ai-engineering/commit/1ff29eeb725c52fa9b1c908af76170f47fa0f7a7))
+* shared infrastructure for modules 45-50 (course assistant, FastAPI and OpenTelemetry, llama.cpp fake, deploy-run check) ([#89](https://github.com/chukssomzzy/learn-ai-engineering/issues/89)) ([4f34b49](https://github.com/chukssomzzy/learn-ai-engineering/commit/4f34b498cfb837a764a3b39ac56901b1de3b638a))
+
+## [0.17.2](https://github.com/chukssomzzy/learn-ai-engineering/compare/v0.17.1...v0.17.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* **checker:** a missing environment variable never prints the environment ([#100](https://github.com/chukssomzzy/learn-ai-engineering/issues/100)) ([6518edd](https://github.com/chukssomzzy/learn-ai-engineering/commit/6518edd8cea7238d4e996a6c7538b8cbb490d793))
+
+## [0.17.1](https://github.com/chukssomzzy/learn-ai-engineering/compare/v0.17.0...v0.17.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* **quiz:** a question added to a quiz after a learner started it gets a line in their answer sheet ([#91](https://github.com/chukssomzzy/learn-ai-engineering/issues/91)) ([510baa7](https://github.com/chukssomzzy/learn-ai-engineering/commit/510baa7d70b5dadeb6fb1d4f19db454977f2d965))
+
+## [0.17.0](https://github.com/chukssomzzy/learn-ai-engineering/compare/v0.16.0...v0.17.0) (2026-12-20)
+
+
+### Features
+
+* **llm-finetune-data:** module 42, Fine-tuning vs RAG, and the data: build a clean training set ([#83](https://github.com/chukssomzzy/learn-ai-engineering/issues/83)) ([2d1f572](https://github.com/chukssomzzy/learn-ai-engineering/commit/2d1f572fda573dd10b63a252aef5f0e79cab1ded))
+* **llm-finetune:** module 43, Fine-tune an open model: LoRA on the CPU, QLoRA on a free GPU, and DPO ([#85](https://github.com/chukssomzzy/learn-ai-engineering/issues/85)) ([da85c4a](https://github.com/chukssomzzy/learn-ai-engineering/commit/da85c4a4378686c53d73a9265ce51fb38e41d9c3))
+* **llm-multimodal:** module 44, Multimodal AI: a screenshot, a spoken question, a local Whisper and a spoken answer ([#86](https://github.com/chukssomzzy/learn-ai-engineering/issues/86)) ([6b3c6f3](https://github.com/chukssomzzy/learn-ai-engineering/commit/6b3c6f3dbcfac6c9598a51388a88a1c167886d76))
+
+## [0.16.0](https://github.com/chukssomzzy/learn-ai-engineering/compare/v0.15.0...v0.16.0) (2026-12-20)
+
+
+### Features
+
+* **llm-open-models:** module 40, Open models: pick a model on the Hub, run it with Ollama, measure three quantisations ([#81](https://github.com/chukssomzzy/learn-ai-engineering/issues/81)) ([0f1775a](https://github.com/chukssomzzy/learn-ai-engineering/commit/0f1775a2d62bf650077e61b25ff1e1e9c1022ccd))
+* **llm-training-basics:** module 41, Training basics: train a tiny lesson finder in PyTorch ([#82](https://github.com/chukssomzzy/learn-ai-engineering/issues/82)) ([64156fc](https://github.com/chukssomzzy/learn-ai-engineering/commit/64156fcec3e09d2e31cc86c617f57f2de0265fd7))
+* shared infrastructure for modules 40-44 (SmolLM2, Whisper, local voice, fine-tuning dataset, multimodal and Ollama fakes, GPU-run check) ([#80](https://github.com/chukssomzzy/learn-ai-engineering/issues/80)) ([a46fcdb](https://github.com/chukssomzzy/learn-ai-engineering/commit/a46fcdb876738cab5563e916cbf77d160dbe3f36))
+
+## [0.15.0](https://github.com/chukssomzzy/learn-ai-engineering/compare/v0.14.0...v0.15.0) (2026-12-19)
+
+
+### Features
+
+* **llm-agent-frameworks:** module 39, Agent frameworks: the research agent in LangGraph, a supervisor team and human approval ([#74](https://github.com/chukssomzzy/learn-ai-engineering/issues/74)) ([76d51c6](https://github.com/chukssomzzy/learn-ai-engineering/commit/76d51c61b677be9f0fc113b059c1dd05d709f8c8))
+* **llm-agents:** module 37, Agents from scratch: a research agent over the lessons, and an agent eval ([#72](https://github.com/chukssomzzy/learn-ai-engineering/issues/72)) ([ca30825](https://github.com/chukssomzzy/learn-ai-engineering/commit/ca3082524bb87192cd2531f04f3c43361ad1011e))
+* **llm-judges:** module 36, Evals 2: an LLM judge checked against human labels, A/B tests and a CI regression gate ([#71](https://github.com/chukssomzzy/learn-ai-engineering/issues/71)) ([f34752f](https://github.com/chukssomzzy/learn-ai-engineering/commit/f34752f6cf98e2517564ff3394bf0a29de169573))
+* **llm-mcp:** module 38, MCP: the course search as an MCP server, called from an agent ([#73](https://github.com/chukssomzzy/learn-ai-engineering/issues/73)) ([63ca30e](https://github.com/chukssomzzy/learn-ai-engineering/commit/63ca30e58dae72312ba12e5792c0e532f014925a))
+
+## [0.14.0](https://github.com/chukssomzzy/learn-ai-engineering/compare/v0.13.0...v0.14.0) (2026-12-19)
+
+
+### Features
+
+* **llm-retrieval-tuning:** module 35, Retrieval tuning: measure every chunking and retrieval change against the noise ([#70](https://github.com/chukssomzzy/learn-ai-engineering/issues/70)) ([a3f6685](https://github.com/chukssomzzy/learn-ai-engineering/commit/a3f66853adfe9343dbe2a7d6b68b450971a74039))
+* reranker, second embedder, embedding cache, per-run fake variants, MCP and LangGraph for modules 35–39 ([#69](https://github.com/chukssomzzy/learn-ai-engineering/issues/69)) ([55a9e9d](https://github.com/chukssomzzy/learn-ai-engineering/commit/55a9e9dd563ed889a28584fa0b0de202cfb4187a))
+
 ## [0.13.0](https://github.com/chukssomzzy/learn-ai-engineering/compare/v0.12.1...v0.13.0) (2026-12-13)
 
 

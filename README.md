@@ -41,7 +41,7 @@ _Updated by GitHub Actions each time you push to `main`._
 | `uv run course start <module>` | Start a module: creates your files in `work/<module>/` |
 | `uv run course check` | Check your quizzes and projects, in seconds |
 | `uv run course check -v` | Same, with the full test output |
-| `uv run course upgrade` | Get the latest lessons and fixes (your `work/` is never touched) |
+| `uv run course upgrade` | Get the latest lessons and fixes (nothing you wrote in `work/` is changed) |
 
 **Only edit files inside `work/`.** Everything else belongs to the course and
 is replaced when you upgrade.

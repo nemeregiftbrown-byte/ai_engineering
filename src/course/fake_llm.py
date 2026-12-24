@@ -3,6 +3,8 @@
 Checks grade learners' code against it, free and offline, and learners can run it themselves:
 
     uv run course fake-llm <slug>          # serves modules/<slug>/fake_llm.json on port 8100
+    uv run course fake-llm <slug> --background   # the same, detached; returns once it answers (CI)
+    uv run course fake-llm --stop          # stops the one --background started
 
 It answers like a real provider, from a per-module JSON "script" (format in docs/AUTHORING.md,
 section "LLM modules: the fake model server"):
@@ -12,6 +14,13 @@ section "LLM modules: the fake model server"):
     POST /v1/messages           Anthropic-style Messages API, for the adapter task (no streaming)
     POST /v1/embeddings         OpenAI-compatible embeddings: real vectors from the course's model
                                 (course.embeddings, BAAI/bge-small-en-v1.5, 384 numbers)
+    GET  /api/tags, POST /api/show   Ollama's own API, for module 40: the script's ollama_models
+    GET  /health, GET /props    llama.cpp's own server, for module 49, when the script says
+                                "server": "llama.cpp" (chat replies then carry its `timings`)
+
+Embeddings can be scripted too: a rule with "when": {"api": "embeddings"} delays them or makes
+them fail (modules 45 and 46). Chat messages may carry image and audio content parts (module 44); they are checked as a
+provider would (check_content_parts) and recorded, and rules can match on them.
 
 Standard library only. Course-owned: modules never copy it into starter/, so it can't go stale.
 
@@ -60,6 +69,8 @@ Wire shapes, checked on 2026-12-11 against the providers' own docs:
 
 from __future__ import annotations
 
+import base64
+import binascii
 import itertools
 import json
 import math
@@ -90,17 +101,46 @@ class ScriptError(ValueError):
 
 
 TOP_KEYS = {"model", "models", "api_keys", "rules", "default", "description", "embedding_models",
-            "prompt_cache"}
+            "prompt_cache", "ollama_models", "server", "slots", "model_path", "ctx_size", "loading"}
+# Module 49: "server": "llama.cpp" makes the fake answer like llama.cpp's own server (llama-server)
+# as well: chat completions carry its `timings`, GET /health and GET /props answer, and "slots"
+# (its --parallel) caps how many requests generate at once. These keys need that mode.
+LLAMA_CPP = "llama.cpp"
+LLAMA_ONLY_KEYS = ("slots", "model_path", "ctx_size", "loading")
+# Embedding rules ("when": {"api": "embeddings", ...}) match on these only, and their replies
+# hold only these: an error, a delay, or both (with neither, the vectors come back as usual).
+EMBEDDING_WHEN_KEYS = {"api", "model", "call"}
+EMBEDDING_REPLY_KEYS = {"error", "delay"}
 PROMPT_CACHE_KEYS = {"min_tokens", "block"}
+# Module 40: the models Ollama's own API (GET /api/tags, POST /api/show) lists. Shapes from
+# https://docs.ollama.com/api/tags and https://docs.ollama.com/api-reference/show-model-details.
+OLLAMA_REQUIRED = {"name", "size", "parameter_size", "quantization_level"}
+OLLAMA_KEYS = OLLAMA_REQUIRED | {"digest", "format", "family", "families", "parameter_count",
+                                 "context_length", "modified_at", "template", "parameters",
+                                 "license", "capabilities"}
+# GGUF's general.file_type number for each quantisation (llama.cpp's LLAMA_FTYPE_MOSTLY_*).
+GGUF_FILE_TYPES = {"F32": 0, "F16": 1, "Q4_0": 2, "Q4_1": 3, "Q8_0": 7, "Q5_0": 8, "Q5_1": 9,
+                   "Q2_K": 10, "Q3_K_S": 11, "Q3_K_M": 12, "Q3_K_L": 13, "Q4_K_S": 14,
+                   "Q4_K_M": 15, "Q5_K_S": 16, "Q5_K_M": 17, "Q6_K": 18, "BF16": 32}
+# Module 44: what a chat message's content parts may carry. The image types and audio formats
+# Gemini documents (https://ai.google.dev/gemini-api/docs/image-understanding#supported-formats,
+# .../docs/audio#supported-formats); its OpenAI-compatible endpoint takes images as base64 data
+# URLs and audio as input_audio {data, format} (https://ai.google.dev/gemini-api/docs/openai).
+IMAGE_TYPES = ("image/png", "image/jpeg", "image/webp", "image/heic", "image/heif")
+AUDIO_FORMATS = ("wav", "mp3", "aiff", "aac", "ogg", "flac")
+PART_TYPES = {"user": ("text", "image_url", "input_audio"), "system": ("text",),
+              "developer": ("text",), "assistant": ("text", "refusal"), "tool": ("text",)}
 # OpenAI's limit on inputs in one embeddings request (its API reference: "must not exceed ... 2048").
 MAX_EMBEDDING_INPUTS = 2048
 RULE_KEYS = {"name", "when", "reply", "replies"}
 WHEN_KEYS = {
     "api", "model", "last_user", "last_user_regex", "system", "has_system", "any_message",
     "has_tools", "tool", "has_response_format", "response_format_type", "stream", "last_role",
-    "message_count", "min_messages", "call", "params",
+    "message_count", "min_messages", "call", "params", "has_image", "has_audio",
 }
 REPLY_KINDS = ("text", "json", "tool_calls", "refusal", "error")
+# A reply may instead be {"variants": [reply, ...]}: run N of a task gets variants[(N-1) % n],
+# where the server counts runs per task (FakeLLMServer.run_of). See pick_variant().
 REPLY_KEYS = set(REPLY_KINDS) | {"finish_reason", "usage", "delay", "chunk_delay", "model"}
 USAGE_KEYS = {"prompt_tokens", "completion_tokens", "reasoning_tokens", "cached_tokens"}
 ERROR_KEYS = {"status", "message", "type", "code", "param", "retry_after"}
@@ -150,6 +190,8 @@ def check_script(script: Any, where: str = "script") -> None:
     if keys is not None and not (isinstance(keys, list) and keys
                                  and all(isinstance(k, str) and k for k in keys)):
         raise ScriptError(f"{where}: \"api_keys\" must be a non-empty list of keys")
+    check_ollama_models(script.get("ollama_models"), where)
+    check_llama_cpp(script, where)
     rules = script.get("rules", [])
     if not isinstance(rules, list):
         raise ScriptError(f"{where}: \"rules\" must be a list")
@@ -165,8 +207,12 @@ def check_script(script: Any, where: str = "script") -> None:
         if not isinstance(when, dict):
             raise ScriptError(f"{here}: \"when\" must be a JSON object")
         _unknown(when, WHEN_KEYS, f"{here}.when")
-        if "api" in when and when["api"] not in ("openai", "anthropic"):
-            raise ScriptError(f"{here}.when: \"api\" is \"openai\" or \"anthropic\"")
+        if "api" in when and when["api"] not in ("openai", "anthropic", "embeddings"):
+            raise ScriptError(f"{here}.when: \"api\" is \"openai\", \"anthropic\" or "
+                              "\"embeddings\"")
+        if when.get("api") == "embeddings":
+            check_embedding_rule(rule, when, here)
+            continue
         if "last_user_regex" in when:
             try:
                 re.compile(when["last_user_regex"])
@@ -183,9 +229,19 @@ def check_script(script: Any, where: str = "script") -> None:
         check_reply(script["default"], f"{where}: default")
 
 
-def check_reply(reply: Any, here: str) -> None:
+def check_reply(reply: Any, here: str, *, variants_allowed: bool = True) -> None:
     if not isinstance(reply, dict):
         raise ScriptError(f"{here}: a reply must be a JSON object")
+    if "variants" in reply:
+        if not variants_allowed:
+            raise ScriptError(f"{here}: a variant can't hold \"variants\" of its own")
+        _unknown(reply, {"variants"}, here)
+        variants = reply["variants"]
+        if not isinstance(variants, list) or not variants:
+            raise ScriptError(f"{here}: \"variants\" must be a non-empty list of replies")
+        for k, variant in enumerate(variants):
+            check_reply(variant, f"{here}.variants[{k}]", variants_allowed=False)
+        return
     _unknown(reply, REPLY_KEYS, here)
     kinds = [k for k in REPLY_KINDS if k in reply]
     if not kinds:
@@ -224,6 +280,71 @@ def check_reply(reply: Any, here: str) -> None:
     for key in ("delay", "chunk_delay"):
         if key in reply and not (isinstance(reply[key], (int, float)) and 0 <= reply[key] <= MAX_DELAY):
             raise ScriptError(f"{here}: \"{key}\" is a number of seconds, 0 to {MAX_DELAY:g}")
+
+
+def check_ollama_models(models: Any, where: str) -> None:
+    if models is None:
+        return
+    if not isinstance(models, list):
+        raise ScriptError(f"{where}: \"ollama_models\" must be a list of models")
+    names = set()
+    for i, m in enumerate(models):
+        here = f"{where}: ollama_models[{i}]"
+        if not isinstance(m, dict):
+            raise ScriptError(f"{here}: each model must be a JSON object")
+        _unknown(m, OLLAMA_KEYS, here)
+        missing = sorted(OLLAMA_REQUIRED - set(m))
+        if missing:
+            raise ScriptError(f"{here}: missing {', '.join(missing)}")
+        for key in ("name", "parameter_size", "quantization_level"):
+            if not isinstance(m[key], str) or not m[key]:
+                raise ScriptError(f"{here}: \"{key}\" must be a string")
+        for key in ("size", "parameter_count", "context_length"):
+            if key in m and not (isinstance(m[key], int) and not isinstance(m[key], bool)
+                                 and m[key] > 0):
+                raise ScriptError(f"{here}: \"{key}\" must be a whole number above 0")
+        name = ollama_name(m["name"])
+        if name in names:
+            raise ScriptError(f"{here}: {name!r} is listed twice")
+        names.add(name)
+
+
+def check_llama_cpp(script: dict, where: str) -> None:
+    """"server": "llama.cpp" and the keys that only make sense with it (module 49)."""
+    if "server" in script and script["server"] != LLAMA_CPP:
+        raise ScriptError(f"{where}: \"server\" can only be \"{LLAMA_CPP}\" (leave it out for a "
+                          "plain OpenAI-compatible provider)")
+    for key in LLAMA_ONLY_KEYS:
+        if key in script and script.get("server") != LLAMA_CPP:
+            raise ScriptError(f"{where}: \"{key}\" needs \"server\": \"{LLAMA_CPP}\"")
+    for key, low in (("slots", 1), ("ctx_size", 1), ("loading", 0)):
+        value = script.get(key, low)
+        if not (isinstance(value, int) and not isinstance(value, bool) and value >= low):
+            raise ScriptError(f"{where}: \"{key}\" must be a whole number, {low} or more")
+    if "model_path" in script and not (isinstance(script["model_path"], str)
+                                       and script["model_path"]):
+        raise ScriptError(f"{where}: \"model_path\" must be a string")
+
+
+def check_embedding_rule(rule: dict, when: dict, here: str) -> None:
+    """A rule for POST /v1/embeddings: "when" names the model or the embeddings call number,
+    and each reply is {"delay": seconds}, {"error": {...}}, or both."""
+    extra = sorted(set(when) - EMBEDDING_WHEN_KEYS)
+    if extra:
+        raise ScriptError(f"{here}.when: an embeddings rule matches only on "
+                          f"{', '.join(sorted(EMBEDDING_WHEN_KEYS))}, not {', '.join(extra)}")
+    replies = [rule["reply"]] if "reply" in rule else rule["replies"]
+    if not isinstance(replies, list) or not replies:
+        raise ScriptError(f"{here}: \"replies\" must be a non-empty list")
+    for j, reply in enumerate(replies):
+        spot = f"{here}.reply" if "reply" in rule else f"{here}.replies[{j}]"
+        if not isinstance(reply, dict):
+            raise ScriptError(f"{spot}: a reply must be a JSON object")
+        if set(reply) - EMBEDDING_REPLY_KEYS:
+            raise ScriptError(f"{spot}: an embeddings reply holds only \"error\" and \"delay\" "
+                              "(with neither, the vectors come back as usual)")
+        check_reply(reply if "error" in reply else {"text": "", **reply}, spot,
+                    variants_allowed=False)
 
 
 def _unknown(obj: dict, allowed: set, here: str) -> None:
@@ -279,9 +400,20 @@ class Conversation:
         users = [m for m in self.messages if m.get("role") == "user"
                  and not _is_tool_result_message(m)]
         self.last_user = _text_of(users[-1].get("content")) if users else ""
+        # For counting runs: the task is the first message a person wrote, and a request is
+        # "fresh" (it starts a run) while nothing has answered yet: no assistant message, and no
+        # tool result, anywhere in it.
+        self.task = _text_of(users[0].get("content")) if users else ""
+        self.fresh = not any(m.get("role") in ("assistant", "tool") or _is_tool_result_message(m)
+                             for m in self.messages)
         last = self.messages[-1] if self.messages else {}
         self.last_role = "tool" if _is_tool_result_message(last) else last.get("role")
         self.tool_names = [_tool_name(t) for t in body.get("tools") or [] if isinstance(t, dict)]
+        # Content parts (module 44): whether any message carries an image or audio.
+        parts = [p for m in self.messages if isinstance(m.get("content"), list)
+                 for p in m["content"] if isinstance(p, dict)]
+        self.has_image = any(p.get("type") in ("image_url", "image") for p in parts)
+        self.has_audio = any(p.get("type") == "input_audio" for p in parts)
         # Set by the server when the script simulates prompt caching: {"prompt", "cached"} tokens.
         self.prompt_cache: dict | None = None
 
@@ -330,6 +462,10 @@ def matches(when: dict, conv: Conversation, call: int) -> bool:
         if key == "call" and call != want:
             return False
         if key == "params" and any(body.get(k, _MISSING) != v for k, v in want.items()):
+            return False
+        if key == "has_image" and conv.has_image != bool(want):
+            return False
+        if key == "has_audio" and conv.has_audio != bool(want):
             return False
     return True
 
@@ -535,6 +671,8 @@ class HTTPError(Exception):
                    retry_after=error.get("retry_after"))
 
     def body(self, api: str, request_id: str) -> dict:
+        if api == "ollama":  # https://docs.ollama.com/api/errors: {"error": "<message>"}
+            return {"error": self.message}
         if api == "anthropic":
             return {"type": "error",
                     "error": {"type": self.type or ANTHROPIC_ERROR_TYPES.get(
@@ -616,6 +754,196 @@ def check_openai_body(body: dict) -> None:
                             "{\"type\": \"function\", \"function\": {\"name\": ..., "
                             "\"parameters\": {...}}}.", param=f"tools[{i}]")
     check_response_format(body.get("response_format"))
+
+
+_DATA_URL = re.compile(r"data:(?P<mime>[^;,]*)(?P<b64>;base64)?,(?P<data>.*)", re.DOTALL)
+
+
+def _base64_bytes(data: Any, where: str, what: str) -> bytes:
+    if not isinstance(data, str) or not data:
+        raise HTTPError(400, f"Invalid '{where}': it must be the {what}'s bytes as base64 text, and "
+                        "it is empty or not a string.", param=where)
+    try:
+        raw = base64.b64decode(data, validate=True)
+    except (binascii.Error, ValueError):
+        raise HTTPError(400, f"Invalid '{where}': it isn't valid base64. Encode the file's bytes "
+                        "with base64.b64encode(data).decode(\"ascii\") (b64encode, not "
+                        "encodebytes, which adds line breaks), and send that text.",
+                        param=where, code="invalid_base64") from None
+    if not raw:
+        raise HTTPError(400, f"Invalid '{where}': the {what} is empty (0 bytes).", param=where)
+    return raw
+
+
+def _looks_like(raw: bytes, kind: str) -> bool:
+    """Whether the bytes start the way a file of this kind does (its 'magic number'). Kinds
+    without a reliable signature (HEIC, HEIF, AAC) always pass."""
+    signatures = {
+        "image/png": raw.startswith(b"\x89PNG\r\n\x1a\n"),
+        "image/jpeg": raw.startswith(b"\xff\xd8\xff"),
+        "image/webp": raw[:4] == b"RIFF" and raw[8:12] == b"WEBP",
+        "wav": raw[:4] == b"RIFF" and raw[8:12] == b"WAVE",
+        "mp3": raw.startswith(b"ID3") or (len(raw) > 1 and raw[0] == 0xFF and raw[1] & 0xE0 == 0xE0),
+        "flac": raw.startswith(b"fLaC"),
+        "ogg": raw.startswith(b"OggS"),
+        "aiff": raw[:4] == b"FORM" and raw[8:12] in (b"AIFF", b"AIFC"),
+    }
+    return signatures.get(kind, True)
+
+
+def check_content_parts(body: dict) -> tuple[list[dict], list[dict]]:
+    """Check every message whose content is a list of parts, as /v1/chat/completions does, and
+    return what it carries: ([{"mime", "bytes"}] for each image, [{"format", "bytes"}] for each
+    audio clip). A user message may hold text, image_url and input_audio parts; system and
+    developer messages only text; assistant messages text and refusal; tool messages text.
+
+    Images must be base64 data URLs of a type Gemini reads (PNG, JPEG, WEBP, HEIC, HEIF): Gemini's
+    OpenAI-compatible endpoint documents only those, not web addresses. Audio is
+    {"data": <base64>, "format": "wav"} (or mp3, aiff, aac, ogg, flac). The bytes must decode and,
+    where the type has a signature, start like that type, so a check can teach each mistake."""
+    images: list[dict] = []
+    audio: list[dict] = []
+    for i, msg in enumerate(body.get("messages") or []):
+        content = msg.get("content") if isinstance(msg, dict) else None
+        if not isinstance(content, list):
+            continue
+        allowed = PART_TYPES.get(msg.get("role"), ("text",))
+        for j, part in enumerate(content):
+            here = f"messages[{i}].content[{j}]"
+            kind = part.get("type") if isinstance(part, dict) else None
+            if not isinstance(kind, str):
+                raise HTTPError(400, f"Missing required parameter: '{here}.type'. Each part of a "
+                                "message's content is an object with a \"type\": \"text\", "
+                                "\"image_url\" or \"input_audio\".", param=f"{here}.type",
+                                code="missing_required_parameter")
+            if kind not in allowed:
+                listed = ", ".join(f"'{t}'" for t in allowed)
+                raise HTTPError(400, f"Invalid value: '{kind}'. Supported values for a "
+                                f"{msg.get('role')} message's content parts are: {listed}.",
+                                param=f"{here}.type", code="invalid_value")
+            if kind in ("text", "refusal"):
+                if not isinstance(part.get(kind), str):
+                    raise HTTPError(400, f"Missing required parameter: '{here}.{kind}': a "
+                                    f"\"{kind}\" part needs its text in \"{kind}\".",
+                                    param=f"{here}.{kind}", code="missing_required_parameter")
+            elif kind == "image_url":
+                images.append(_image_part(part, here))
+            else:
+                audio.append(_audio_part(part, here))
+    return images, audio
+
+
+def _image_part(part: dict, here: str) -> dict:
+    image = part.get("image_url")
+    url = image.get("url") if isinstance(image, dict) else None
+    if not isinstance(url, str):
+        raise HTTPError(400, f"Missing required parameter: '{here}.image_url.url'. An image part "
+                        "is {\"type\": \"image_url\", \"image_url\": {\"url\": "
+                        "\"data:image/png;base64,...\"}}.", param=f"{here}.image_url.url",
+                        code="missing_required_parameter")
+    if url.startswith(("http://", "https://")):
+        raise HTTPError(400, f"Invalid '{here}.image_url.url': send the image itself, as a base64 "
+                        "data URL (data:image/png;base64,...), not a web address. Gemini's "
+                        "OpenAI-compatible endpoint documents only data URLs.",
+                        param=f"{here}.image_url.url", code="invalid_image_url")
+    found = _DATA_URL.fullmatch(url)
+    if not found or not found["b64"]:
+        raise HTTPError(400, f"Invalid '{here}.image_url.url': it isn't a base64 data URL. Write "
+                        "data:, the MIME type, ;base64, then the base64 text, e.g. "
+                        "f\"data:image/png;base64,{b64}\".", param=f"{here}.image_url.url",
+                        code="invalid_image_url")
+    mime = found["mime"].lower()
+    if mime not in IMAGE_TYPES:
+        raise HTTPError(400, f"Invalid '{here}.image_url.url': {mime or 'no MIME type'!s} isn't an "
+                        f"image type the model reads. Use one of: {', '.join(IMAGE_TYPES)}.",
+                        param=f"{here}.image_url.url", code="invalid_image_format")
+    raw = _base64_bytes(found["data"], f"{here}.image_url.url", "image")
+    if not _looks_like(raw, mime):
+        raise HTTPError(400, f"Unable to process the image in '{here}': its data URL says {mime}, "
+                        "but the bytes aren't that kind of image. Read the file in binary mode "
+                        "(open(path, \"rb\")) and give the MIME type that matches the file.",
+                        param=f"{here}.image_url.url", code="invalid_image")
+    return {"mime": mime, "bytes": len(raw)}
+
+
+def _audio_part(part: dict, here: str) -> dict:
+    clip = part.get("input_audio")
+    if not isinstance(clip, dict) or "data" not in clip or "format" not in clip:
+        raise HTTPError(400, f"Missing required parameter: '{here}.input_audio'. An audio part is "
+                        "{\"type\": \"input_audio\", \"input_audio\": {\"data\": <base64 text>, "
+                        "\"format\": \"wav\"}}.", param=f"{here}.input_audio",
+                        code="missing_required_parameter")
+    fmt = clip["format"]
+    if fmt not in AUDIO_FORMATS:
+        raise HTTPError(400, f"Invalid value: {fmt!r} for '{here}.input_audio.format'. Supported "
+                        f"values are: {', '.join(AUDIO_FORMATS)} (the format's name, not a MIME "
+                        "type).", param=f"{here}.input_audio.format", code="invalid_value")
+    if isinstance(clip["data"], str) and clip["data"].startswith("data:"):
+        raise HTTPError(400, f"Invalid '{here}.input_audio.data': send only the base64 text, "
+                        "without a data: prefix (the format goes in \"format\").",
+                        param=f"{here}.input_audio.data", code="invalid_base64")
+    raw = _base64_bytes(clip["data"], f"{here}.input_audio.data", "audio")
+    if not _looks_like(raw, fmt):
+        raise HTTPError(400, f"Unable to process the audio in '{here}': \"format\" says {fmt}, but "
+                        "the bytes aren't that kind of file. Read it in binary mode and name its "
+                        "real format.", param=f"{here}.input_audio.data", code="invalid_audio")
+    return {"format": fmt, "bytes": len(raw)}
+
+
+def ollama_name(name: str) -> str:
+    """A model name as Ollama files it: a name without a tag means its ':latest' tag."""
+    return name if ":" in name else f"{name}:latest"
+
+
+def ollama_details(m: dict) -> dict:
+    family = m.get("family", "llama")
+    return {"parent_model": "", "format": m.get("format", "gguf"), "family": family,
+            "families": m.get("families", [family]), "parameter_size": m["parameter_size"],
+            "quantization_level": m["quantization_level"]}
+
+
+def ollama_summary(m: dict) -> dict:
+    """One model in GET /api/tags."""
+    import hashlib
+
+    name = ollama_name(m["name"])
+    return {"name": name, "model": name,
+            "modified_at": m.get("modified_at", "2026-12-19T10:00:00.000000000Z"),
+            "size": m["size"],
+            "digest": m.get("digest") or hashlib.sha256(name.encode()).hexdigest(),
+            "details": ollama_details(m)}
+
+
+def ollama_show(m: dict) -> dict:
+    """POST /api/show for one model (without "verbose": the big tokenizer arrays are left out, as
+    Ollama does)."""
+    family = m.get("family", "llama")
+    info: dict[str, Any] = {"general.architecture": family}
+    if m.get("parameter_count"):
+        info["general.parameter_count"] = m["parameter_count"]
+    if m["quantization_level"] in GGUF_FILE_TYPES:
+        info["general.file_type"] = GGUF_FILE_TYPES[m["quantization_level"]]
+    info["general.quantization_version"] = 2
+    if m.get("context_length"):
+        info[f"{family}.context_length"] = m["context_length"]
+    out = {"license": m.get("license", ""), "parameters": m.get("parameters", ""),
+           "template": m.get("template", ""), "details": ollama_details(m), "model_info": info,
+           "capabilities": m.get("capabilities", ["completion"]),
+           "modified_at": m.get("modified_at", "2026-12-19T10:00:00.000000000Z")}
+    out["licenses"] = [out["license"]] if out["license"] else []
+    return out
+
+
+def pick_variant(reply: dict | None, run: int | None) -> tuple[dict | None, int | None]:
+    """A reply with "variants" answers with one of them: run N of a task gets variants[(N-1) % n]
+    (a request with no task, so no run, gets the first). Returns the reply to send and the
+    variant's index (None without variants). Running a task 3 times in a row on one server
+    gives 3 different runs, the same 3 every time the server starts afresh."""
+    if not isinstance(reply, dict) or "variants" not in reply:
+        return reply, None
+    variants = reply["variants"]
+    index = (run - 1) % len(variants) if run else 0
+    return variants[index], index
 
 
 def check_response_format(rf: Any) -> None:
@@ -755,11 +1083,14 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split("?", 1)[0]
         length = int(self.headers.get("Content-Length") or 0)
         raw = self.rfile.read(length) if length > 0 else b""
-        api = "anthropic" if path.rstrip("/") == "/v1/messages" else "openai"
+        api = ("anthropic" if path.rstrip("/") == "/v1/messages" else
+               "ollama" if path.startswith("/api/") else "openai")
         record = self.server.record(method, path, self.headers, raw, api)
         self.record, self.api = record, api
         try:
-            if path in ("/v1/chat/completions", "/v1/messages"):
+            if api == "ollama":
+                self._ollama(method, path, record)
+            elif path in ("/v1/chat/completions", "/v1/messages"):
                 if method != "POST":
                     raise HTTPError(405, f"{path} takes POST requests, not {method}.")
                 self._model_request(path, record)
@@ -772,6 +1103,10 @@ class Handler(BaseHTTPRequestHandler):
                     raise HTTPError(405, f"{path} takes GET requests, not {method}.")
                 self._authenticate(record)
                 self._models(path)
+            elif self.server.llama_cpp and path in ("/health", "/v1/health", "/props"):
+                if method != "GET":
+                    raise HTTPError(405, f"{path} takes GET requests, not {method}.")
+                self._llama_cpp(path, record)
             else:
                 raise HTTPError(404, unknown_url_message(method, path), code="unknown_url")
         except HTTPError as err:
@@ -791,6 +1126,10 @@ class Handler(BaseHTTPRequestHandler):
             auth = self.headers.get("Authorization")
             key = auth[7:].strip() if auth and auth.startswith("Bearer ") else None
             record["key"] = mask_key(key)
+            if auth is None and self.server.llama_cpp and self.server.api_keys is None:
+                # llama-server started without --api-key takes requests with no key at all.
+                record["auth_ok"] = True
+                return
             if auth is None:
                 raise HTTPError(401, "You didn't provide an API key. You need to provide your API "
                                 "key in an Authorization header using Bearer auth (i.e. "
@@ -815,23 +1154,28 @@ class Handler(BaseHTTPRequestHandler):
                             "and the Content-Type header application/json.")
         record["stream"] = bool(body.get("stream"))
         (check_anthropic_body if self.api == "anthropic" else check_openai_body)(body)
+        if self.api == "openai":
+            record["images"], record["audio"] = check_content_parts(body)
         models = self.server.script.get("models")
         if models and body["model"] not in models:
             raise HTTPError(404, f"The model `{body['model']}` does not exist or you do not have "
                             f"access to it. Models here: {', '.join(models)}.",
                             code="model_not_found")
         conv = Conversation(self.api, body)
+        record["run"] = self.server.run_of(conv)
         reply, name = self.server.choose(conv)
         record["rule"] = name
+        reply, record["variant"] = pick_variant(reply, record["run"])
         if reply is None:
             raise HTTPError(400, no_rule_message(conv), code="no_matching_rule")
         if "error" not in reply:
             conv.prompt_cache = self.server.prompt_cache(conv)
-        if reply.get("delay"):
-            if self.server.stopping.wait(reply["delay"]):
-                return
-        if "error" in reply:
-            raise HTTPError.from_reply(reply["error"])
+        if "error" in reply or not self.server.llama_cpp:
+            if reply.get("delay"):
+                if self.server.stopping.wait(reply["delay"]):
+                    return
+            if "error" in reply:
+                raise HTTPError.from_reply(reply["error"])
         model = reply.get("model") or body["model"]
         if self.api == "anthropic":
             msg = anthropic_message(reply, conv, model, self.server.new_id("msg_fake_"),
@@ -839,10 +1183,74 @@ class Handler(BaseHTTPRequestHandler):
             return self._send_json(200, msg)
         cid = self.server.new_id("chatcmpl-fake")
         calls = _tool_calls(reply, lambda: self.server.new_id("call_fake_"))
+        if self.server.llama_cpp:
+            return self._llama_cpp_reply(reply, conv, model, cid, calls)
         if body.get("stream"):
             return self._send_stream(openai_chunks(reply, conv, model, cid, calls),
                                      reply.get("chunk_delay", 0))
         self._send_json(200, openai_completion(reply, conv, model, cid, calls))
+
+    def _llama_cpp_reply(self, reply: dict, conv: Conversation, model: str, cid: str,
+                         calls: list[dict]) -> None:
+        """A reply as llama-server sends it (module 49): the same JSON or chunks, plus its
+        `timings`. The reply's `delay` is the prompt processing (prefill) and `chunk_delay` the
+        time to generate each word-sized piece, streamed or not, and the timings report what
+        was really waited. With "slots", only that many requests generate at once: the rest
+        queue for a free slot, as on a server started with --parallel N."""
+        slots = self.server.slots
+        while not slots.acquire(timeout=0.1):  # the time spent queueing isn't in the timings
+            if self.server.stopping.is_set():
+                return
+        try:
+            started = time.perf_counter()
+            if reply.get("delay") and self.server.stopping.wait(reply["delay"]):
+                return
+            prompt_s = time.perf_counter() - started
+            numbers = _usage_numbers(reply, conv)
+            per_piece = reply.get("chunk_delay", 0)
+            if conv.body.get("stream"):
+                generating = time.perf_counter()
+                return self._send_stream(
+                    openai_chunks(reply, conv, model, cid, calls), per_piece,
+                    last=lambda: {"timings": llama_timings(
+                        numbers, prompt_s, time.perf_counter() - generating)})
+            generating = time.perf_counter()
+            pieces = len(_pieces(_content_of(reply) or reply.get("refusal", ""))) or 1
+            if per_piece and self.server.stopping.wait(per_piece * pieces):
+                return
+            completion = openai_completion(reply, conv, model, cid, calls)
+            completion["timings"] = llama_timings(numbers, prompt_s,
+                                                  time.perf_counter() - generating)
+            self._send_json(200, completion)
+        finally:
+            slots.release()
+
+    def _llama_cpp(self, path: str, record: dict) -> None:
+        """llama-server's GET /health (and /v1/health) and GET /props, with no key, as there.
+        Shapes from tools/server/README.md and server-context.cpp at llama.cpp v1.2.0."""
+        record["auth_ok"] = True
+        script = self.server.script
+        if path != "/props":
+            with self.server.lock:
+                self.server.health_checks += 1
+                loading = self.server.health_checks <= script.get("loading", 0)
+            if loading:
+                return self._send_json(503, {"error": {"code": 503, "message": "Loading model",
+                                                       "type": "unavailable_error"}})
+            return self._send_json(200, {"status": "ok"})
+        model = script.get("model", DEFAULT_MODEL)
+        slots = script.get("slots", 1)
+        self._send_json(200, {
+            "default_generation_settings": {"n_ctx": script.get("ctx_size", 4096) // slots,
+                                            "params": {"temperature": 0.8, "top_k": 40,
+                                                       "top_p": 0.95, "n_predict": -1}},
+            "total_slots": slots,
+            "model_alias": model,
+            "model_path": script.get("model_path", f"/models/{model}.gguf"),
+            "modalities": {"vision": False, "video": False, "audio": False},
+            "build_info": "b0-course-fake",
+            "is_sleeping": False,
+        })
 
     def _embeddings(self, record: dict) -> None:
         """POST /v1/embeddings, in OpenAI's shape: real vectors from the course's embedding model."""
@@ -874,6 +1282,11 @@ class Handler(BaseHTTPRequestHandler):
         if dims is not None and (not isinstance(dims, int) or isinstance(dims, bool) or dims < 1):
             raise HTTPError(400, f"Invalid 'dimensions': {dims!r}. It must be a whole number, 1 or "
                             "more.", param="dimensions")
+        reply, record["rule"] = self.server.choose_embedding(model)
+        if reply.get("delay") and self.server.stopping.wait(reply["delay"]):
+            return
+        if "error" in reply:
+            raise HTTPError.from_reply(reply["error"])
         vectors = self.server.embed(texts)
         if dims is not None and dims < vectors.shape[1]:
             vectors = shorten(vectors, dims)
@@ -887,6 +1300,36 @@ class Handler(BaseHTTPRequestHandler):
             "model": model,
             "usage": {"prompt_tokens": tokens, "total_tokens": tokens},
         })
+
+    def _ollama(self, method: str, path: str, record: dict) -> None:
+        """Ollama's own API (module 40): GET /api/tags lists the script's ollama_models, POST
+        /api/show describes one. No key, as on a local Ollama; errors are {"error": "..."}."""
+        models = self.server.script.get("ollama_models")
+        endpoint = path.rstrip("/")
+        if endpoint not in ("/api/tags", "/api/show"):
+            raise HTTPError(404, f"404 page not found: {method} {path}. The course's fake model "
+                            "answers only /api/tags and /api/show of Ollama's own API; chat goes "
+                            "to the OpenAI-compatible /v1/chat/completions.")
+        if models is None:
+            raise HTTPError(404, f"This module's fake model doesn't serve Ollama's own API ({path}): "
+                            "only the OpenAI-compatible endpoints under /v1.")
+        want = "GET" if endpoint == "/api/tags" else "POST"
+        if method != want:
+            raise HTTPError(405, f"{endpoint} takes {want} requests, not {method}.")
+        record["auth_ok"] = True
+        if endpoint == "/api/tags":
+            return self._send_json(200, {"models": [ollama_summary(m) for m in models]})
+        body = record["body"]
+        if not isinstance(body, dict):
+            raise HTTPError(400, "invalid request body: send one JSON object, like "
+                            "{\"model\": \"smollm2:360m\"}, with json=...")
+        name = body.get("model") or body.get("name")
+        if not isinstance(name, str) or not name:
+            raise HTTPError(400, "model is required")
+        found = next((m for m in models if ollama_name(m["name"]) == ollama_name(name)), None)
+        if found is None:
+            raise HTTPError(404, f"model '{name}' not found")
+        self._send_json(200, ollama_show(found))
 
     def _models(self, path: str) -> None:
         names = self.server.model_names()
@@ -925,10 +1368,12 @@ class Handler(BaseHTTPRequestHandler):
         except OSError:
             self.close_connection = True
 
-    def _send_stream(self, chunks: list[dict], delay: float) -> None:
+    def _send_stream(self, chunks: list[dict], delay: float,
+                     last: Callable[[], dict] | None = None) -> None:
+        """Send the chunks as server-sent events, `delay` seconds apart. `last`, if given, adds
+        its fields to the last chunk just before it goes (llama.cpp's timings)."""
         self.record["status"] = 200
         self.server.log_line(self.record)
-        events = [f"data: {json.dumps(c)}\n\n" for c in chunks] + ["data: [DONE]\n\n"]
         try:
             self.send_response_only(200)
             self.send_header("Content-Type", "text/event-stream; charset=utf-8")
@@ -936,7 +1381,10 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Transfer-Encoding", "chunked")
             self.send_header(FAKE_HEADER, self.server.slug or "1")
             self.end_headers()
-            for event in events:
+            for i, chunk in enumerate([*chunks, None]):
+                if chunk is not None and last is not None and i == len(chunks) - 1:
+                    chunk = {**chunk, **last()}
+                event = "data: [DONE]\n\n" if chunk is None else f"data: {json.dumps(chunk)}\n\n"
                 data = event.encode()
                 self.wfile.write(f"{len(data):x}\r\n".encode() + data + b"\r\n")
                 self.wfile.flush()
@@ -1028,6 +1476,25 @@ def common_prefix(a: list[int], b: list[int]) -> int:
     return i
 
 
+def llama_timings(n: dict, prompt_s: float, predicted_s: float) -> dict:
+    """llama-server's `timings` object (server_slot_stats::to_json at llama.cpp v1.2.0), from the
+    reply's token counts and the seconds the fake really waited for each phase. predicted_n is
+    usage.completion_tokens; prompt_n the prompt tokens not served from the cache (cache_n)."""
+    prompt_n, predicted_n = n["prompt"] - n["cached"], n["completion"]
+    prompt_ms, predicted_ms = max(prompt_s * 1000, 0.001), max(predicted_s * 1000, 0.001)
+    return {
+        "cache_n": n["cached"],
+        "prompt_n": prompt_n,
+        "prompt_ms": round(prompt_ms, 3),
+        "prompt_per_token_ms": prompt_ms / max(prompt_n, 1),
+        "prompt_per_second": 1000 * prompt_n / prompt_ms,
+        "predicted_n": predicted_n,
+        "predicted_ms": round(predicted_ms, 3),
+        "predicted_per_token_ms": predicted_ms / max(predicted_n, 1),
+        "predicted_per_second": 1000 * predicted_n / predicted_ms,
+    }
+
+
 def no_rule_message(conv: Conversation) -> str:
     asked = conv.last_user if len(conv.last_user) <= 80 else conv.last_user[:77] + "..."
     return ("The course's fake model has no reply for this request. It matches requests by what "
@@ -1042,10 +1509,14 @@ class FakeLLMServer(ThreadingHTTPServer):
 
     `requests` lists every request it got, oldest first, each a dict:
         method, path, headers (lower-case names, keys masked), body (parsed JSON or None),
-        raw_body (text, when the body wasn't JSON), api ("openai" | "anthropic"),
+        raw_body (text, when the body wasn't JSON), api ("openai" | "anthropic" | "ollama"),
         key (the key sent, masked to its last 4 characters), auth_ok, stream, rule (the name or
-        index of the rule that answered), status.
+        index of the rule that answered), run (which run of its task), variant, images and audio
+        (what a chat request's content parts carried: [{"mime", "bytes"}], [{"format",
+        "bytes"}]), status.
     """
+
+    request_queue_size = 64  # the default, 5, resets a burst of new connections (a benchmark's)
 
     daemon_threads = True
     allow_reuse_address = True
@@ -1061,10 +1532,19 @@ class FakeLLMServer(ThreadingHTTPServer):
         self.stopping = threading.Event()
         self.requests: list[dict] = []
         self.calls = 0
+        self.embedding_calls = 0  # counted apart, so embeddings never shift a chat rule's "call"
+        self.health_checks = 0  # llama.cpp mode: GET /health answers 503 for the first "loading"
+        self.llama_cpp = script.get("server") == LLAMA_CPP
+        # llama.cpp mode: how many requests may generate at once (--parallel); 1 by default
+        self.slots = threading.BoundedSemaphore(script.get("slots", 1))
         self.hits: dict[int, int] = {}
         self._ids = itertools.count(1)
         # "<api>:<model>" -> earlier prompts to that model, as token ids (for prompt_cache)
         self.prompts: dict[str, list[list[int]]] = {}
+        # Runs of each task (see run_of): how often each way of starting one was seen, and the
+        # latest run of each task.
+        self.starts: dict[tuple, int] = {}
+        self.latest_run: dict[tuple, int] = {}
         self.model_error: AssertionError | None = None  # why the embedding model wouldn't load
 
     @property
@@ -1088,16 +1568,25 @@ class FakeLLMServer(ThreadingHTTPServer):
         return [r for r in self.requests if r["path"] == "/v1/embeddings"]
 
     @property
+    def ollama_requests(self) -> list[dict]:
+        """Only the requests sent to Ollama's own API (/api/tags, /api/show)."""
+        return [r for r in self.requests if r["api"] == "ollama"]
+
+    @property
     def last_request(self) -> dict | None:
         return self.requests[-1] if self.requests else None
 
     def clear(self) -> None:
-        """Forget the requests so far, and start call counts and reply sequences again."""
+        """Forget the requests so far, and start call counts, reply sequences and run counts again."""
         with self.lock:
             self.requests.clear()
             self.calls = 0
+            self.embedding_calls = 0
+            self.health_checks = 0
             self.hits.clear()
             self.prompts.clear()
+            self.starts.clear()
+            self.latest_run.clear()
 
     def model_names(self) -> list[str]:
         chat = list(self.script.get("models") or [self.script.get("model", DEFAULT_MODEL)])
@@ -1175,10 +1664,34 @@ class FakeLLMServer(ThreadingHTTPServer):
             body = None
         rec = {"method": method, "path": path, "headers": shown, "body": body,
                "raw_body": text if body is None and text else None, "api": api, "key": None,
-               "auth_ok": False, "stream": False, "rule": None, "status": None}
+               "auth_ok": False, "stream": False, "rule": None, "run": None, "variant": None,
+               "images": [], "audio": [], "status": None}
         with self.lock:
             self.requests.append(rec)
         return rec
+
+    def run_of(self, conv: Conversation) -> int | None:
+        """Which run of its task this request belongs to (1, 2, 3, ...), or None when it has no
+        task (no message a person wrote).
+
+        The task is the first user message. A fresh request (no assistant message or tool result
+        yet) starts a run: run N is the Nth time this server has seen that same start, meaning
+        the same API, model, system prompt, tool names and task. So a plan call and the tool
+        loop's first call of one run, which differ in system prompt or tools (they must, for the
+        script to answer them differently), each count 1 on the first run and 2 on the second.
+        Every other request belongs to the latest run of its task. Counts live in memory: they
+        start again when the server does (or on clear()), and two runs of one task at the same
+        time can't be told apart."""
+        if not conv.task:
+            return None
+        task = (conv.api, conv.task)
+        with self.lock:
+            if conv.fresh:
+                start = (conv.api, conv.body.get("model"), conv.system, tuple(conv.tool_names),
+                         conv.task)
+                self.starts[start] = self.starts.get(start, 0) + 1
+                self.latest_run[task] = self.starts[start]
+            return self.latest_run.get(task, 1)
 
     def choose(self, conv: Conversation) -> tuple[dict | None, str | int | None]:
         """The reply for this request: the first rule that matches, else the default."""
@@ -1194,9 +1707,27 @@ class FakeLLMServer(ThreadingHTTPServer):
             return self.script["default"], "default"
         return None, None
 
+    def choose_embedding(self, model: str) -> tuple[dict, str | int | None]:
+        """The first embeddings rule ("api": "embeddings") that matches this request, as
+        (reply, rule name); ({}, None) when none does, and the vectors come back as usual.
+        `call` counts embeddings requests only."""
+        with self.lock:
+            self.embedding_calls += 1
+            for i, rule in enumerate(self.script.get("rules", [])):
+                when = rule.get("when", {})
+                if (when.get("api") != "embeddings" or when.get("model", model) != model
+                        or when.get("call", self.embedding_calls) != self.embedding_calls):
+                    continue
+                self.hits[i] = self.hits.get(i, 0) + 1
+                replies = [rule["reply"]] if "reply" in rule else rule["replies"]
+                return replies[min(self.hits[i], len(replies)) - 1], rule.get("name", i)
+        return {}, None
+
     def log_line(self, rec: dict) -> None:
         if self.log:
-            rule = f"  (rule {rec['rule']!r})" if rec.get("rule") is not None else ""
+            variant = (f", run {rec['run']}, variant {rec['variant']}"
+                       if rec.get("variant") is not None else "")
+            rule = f"  (rule {rec['rule']!r}{variant})" if rec.get("rule") is not None else ""
             self.log(f"{rec['method']} {rec['path']} -> {rec['status']}{rule}")
 
     def handle_error(self, request, client_address):
@@ -1277,6 +1808,12 @@ def serve(script_path: Path, slug: str, port: int = PORT) -> int:
     if script.get("embedding_models"):
         print(f"  Embeddings:                 {server.base_url}/embeddings, with "
               f"{', '.join(script['embedding_models'])}", flush=True)
+    if script.get("ollama_models") is not None:
+        print(f"  Ollama's own API:           {server.url}/api/tags and {server.url}/api/show "
+              "(no key)", flush=True)
+    if server.llama_cpp:
+        print(f"  Like llama.cpp's server:    {server.url}/health and {server.url}/props, "
+              f"{script.get('slots', 1)} slot(s)", flush=True)
     print(f"  {key_line}. It never calls a real model.", flush=True)
     print(f"{READY} {server.base_url}  (press Ctrl+C to stop it)", flush=True)
     try:
@@ -1286,4 +1823,108 @@ def serve(script_path: Path, slug: str, port: int = PORT) -> int:
     finally:
         server.stopping.set()
         server.server_close()
+    return 0
+
+
+# ---------------------------------------------------------------------------------------------
+# In the background, for CI: `uv run course fake-llm <slug> --background`, then `--stop`
+
+
+def _state_file(state: Path, port: int) -> Path:
+    return state / f"port-{port}.json"
+
+
+def start_background(command: list[str], slug: str, port: int, state: Path, *, cwd: Path,
+                     timeout: float = 90) -> int:
+    """Start `command` (a `course fake-llm <slug> --port <port>`) as a detached process and return
+    once it answers, printing the same `Ready: <base_url>` line last. Its output goes to a log in
+    `state` (.cache/course-fake-llm/ in the course folder), never to a pipe that closes when this
+    returns. `stop_background()` stops it. Returns 0 when it's ready, 1 when it isn't."""
+    import os
+    import subprocess
+
+    if port and _running_slug(port) == slug:
+        print(f"The fake model for {slug} is already running on port {port}.", flush=True)
+        print(f"{READY} http://127.0.0.1:{port}/v1", flush=True)
+        return 0
+    state.mkdir(parents=True, exist_ok=True)
+    log = state / f"{slug}.log"
+    detach = ({"creationflags": subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP}
+              if os.name == "nt" else {"start_new_session": True})
+    with open(log, "wb") as out:
+        proc = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=out,
+                                stderr=subprocess.STDOUT, cwd=cwd,
+                                env={**os.environ, "PYTHONUNBUFFERED": "1"}, **detach)
+    deadline = time.monotonic() + timeout
+    url, text = None, ""
+    while url is None:
+        text = log.read_text(errors="replace")
+        ready = next((line for line in text.splitlines() if line.startswith(READY)), None)
+        if ready:
+            url = ready[len(READY):].split()[0]
+        elif proc.poll() is not None:
+            print(f"The fake model server for {slug} didn't start:\n{text.strip()}",
+                  file=sys.stderr)
+            return 1
+        elif time.monotonic() > deadline:
+            proc.kill()
+            proc.wait()
+            print(f"The fake model server for {slug} wasn't ready after {timeout:g} seconds, so "
+                  f"I stopped it. What it printed:\n{text.strip()}", file=sys.stderr)
+            return 1
+        else:
+            time.sleep(0.1)
+    real_port = int(url.split("://", 1)[1].split("/", 1)[0].rsplit(":", 1)[1])
+    if _running_slug(real_port) != slug:
+        proc.kill()
+        proc.wait()
+        print(f"The fake model server for {slug} said it was ready on port {real_port}, but "
+              f"nothing answered there, so I stopped it. What it printed:\n{text.strip()}",
+              file=sys.stderr)
+        return 1
+    _state_file(state, real_port).write_text(json.dumps(
+        {"pid": proc.pid, "slug": slug, "port": real_port, "log": str(log)}))
+    stop = "uv run course fake-llm --stop" + (f" --port {real_port}" if real_port != PORT else "")
+    print(f"Fake model server for {slug} running in the background (process {proc.pid}).",
+          flush=True)
+    print(f"  Its log: {log}", flush=True)
+    print(f"  Stop it with:  {stop}", flush=True)
+    print(f"{READY} {url}", flush=True)
+    return 0
+
+
+def stop_background(state: Path, port: int = PORT) -> int:
+    """Stop the fake model that start_background() left running on `port`. Returns 0 when none
+    is running any more (stopping one that already stopped is fine), 1 when one is running that
+    --background didn't start (stop that one with Ctrl+C in its terminal)."""
+    import os
+    import signal
+
+    file = _state_file(state, port)
+    if not file.is_file():
+        running = _running_slug(port)
+        if running:
+            print(f"The fake model for {running} on port {port} wasn't started with "
+                  "--background: stop it with Ctrl+C in its terminal.", file=sys.stderr)
+            return 1
+        print(f"No fake model is running in the background on port {port}.")
+        return 0
+    info = json.loads(file.read_text())
+    if _running_slug(port) == info["slug"]:
+        try:
+            os.kill(info["pid"], signal.SIGTERM)
+        except OSError:
+            pass
+        deadline = time.monotonic() + 10
+        while _running_slug(port) is not None and time.monotonic() < deadline:
+            time.sleep(0.1)
+        if _running_slug(port) is not None and hasattr(signal, "SIGKILL"):
+            try:
+                os.kill(info["pid"], signal.SIGKILL)
+            except OSError:
+                pass
+        print(f"Stopped the fake model for {info['slug']} (port {port}).")
+    else:
+        print(f"The fake model for {info['slug']} on port {port} had already stopped.")
+    file.unlink(missing_ok=True)
     return 0
